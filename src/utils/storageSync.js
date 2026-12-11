@@ -4,8 +4,11 @@
  */
 import { doc, setDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { auth } from '../firebase';
+import { Capacitor } from '@capacitor/core';
 
-export const BACKEND_URL = import.meta.env.VITE_API_URL || '';
+export const BACKEND_URL = Capacitor.isNativePlatform()
+  ? (import.meta.env.VITE_NATIVE_API_URL || 'https://ai-medical-chatbot-rag.vercel.app')
+  : (import.meta.env.VITE_API_URL || '');
 
 async function backendFetch(url, options = {}) {
   const user = auth.currentUser;

@@ -208,8 +208,7 @@ export default function Layout({ children, title, sidebarExtra, showBackToDashbo
                 borderTop: '1px solid var(--border-light)',
                 display: 'flex',
                 flexDirection: 'column',
-                flex: '1 1 auto',
-                minHeight: '160px',
+                flex: '0 0 auto',
               }}
             >
               {sidebarExtra}
@@ -400,7 +399,7 @@ export default function Layout({ children, title, sidebarExtra, showBackToDashbo
             </button>
 
             {/* Breadcrumb Navigation */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.875rem' }}>
+            <div className="workspace-breadcrumb" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.875rem' }}>
               <span
                 onClick={() => handleNav('/dashboard')}
                 style={{
@@ -432,7 +431,7 @@ export default function Layout({ children, title, sidebarExtra, showBackToDashbo
             {!isCurrentDashboard && showBackToDashboard && (
               <button
                 onClick={() => handleNav('/dashboard')}
-                className="btn-secondary"
+                className="btn-secondary workspace-dashboard-button"
                 style={{
                   padding: '5px 12px',
                   fontSize: '0.75rem',
@@ -445,7 +444,7 @@ export default function Layout({ children, title, sidebarExtra, showBackToDashbo
               </button>
             )}
 
-            <span className="badge badge-green" style={{ gap: '6px', fontSize: '0.6875rem' }}>
+            <span className="badge badge-green workspace-security-badge" style={{ gap: '6px', fontSize: '0.6875rem' }}>
               <IconShield size={12} />
               <span>HIPAA / Encrypted</span>
             </span>

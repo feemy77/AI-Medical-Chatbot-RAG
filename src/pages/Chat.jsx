@@ -354,10 +354,11 @@ export default function Chat() {
       setIsListening(false);
     } else {
       setIsListening(true);
+      const existingText = inputText.trim();
       await startSpeechRecognition({
         lang: voiceLang,
         onResult: (transcript) => {
-          setInputText(prev => (prev ? prev + ' ' : '') + transcript);
+          setInputText([existingText, transcript].filter(Boolean).join(' '));
         },
         onError: (err) => {
           setVoiceError(err);
@@ -426,10 +427,9 @@ export default function Chat() {
         </span>
       </div>
 
-      {/* Dedicated History Scrollable Window (Fixed min/max height, no clipping!) */}
+      {/* Keep long histories scrollable within the sidebar. */}
       <div
         style={{
-          minHeight: '130px',
           maxHeight: '260px',
           overflowY: 'auto',
           display: 'flex',
@@ -460,6 +460,7 @@ export default function Chat() {
                   justifyContent: 'space-between',
                   padding: '9px 10px',
                   minHeight: '40px',
+                  flexShrink: 0,
                   borderRadius: 'var(--radius-md)',
                   backgroundColor: isSelected ? 'var(--bg-active)' : 'transparent',
                   border: isSelected ? '1px solid var(--border-focus)' : '1px solid transparent',

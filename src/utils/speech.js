@@ -117,29 +117,32 @@ export async function startSpeechRecognition({
   try {
     if (Capacitor.isNativePlatform()) {
       // Native Capacitor Speech Recognition
-      const hasPermission = await SpeechRecognition.hasPermissions();
-      if (!hasPermission.permission) {
+      const availability = await SpeechRecognition.available();
+      if (!availability.available) {
+        if (onError) onError('Speech recognition is not available on this device.');
+        if (onEnd) onEnd();
+        return;
+      }
+      const permission = await SpeechRecognition.checkPermissions();
+      if (permission.speechRecognition !== 'granted') {
         const req = await SpeechRecognition.requestPermissions();
-        if (!req.permission) {
+        if (req.speechRecognition !== 'granted') {
           if (onError) onError('Microphone and Speech Recognition permission denied.');
+          if (onEnd) onEnd();
           return;
         }
       }
 
-      await SpeechRecognition.start({
+      const result = await SpeechRecognition.start({
         language: lang,
         maxResults: 1,
         prompt: lang === 'ur-PK' ? 'Apni alamat bolein...' : 'Describe your symptoms...',
-        partialResults: true,
-        popup: false,
+        partialResults: false,
+        popup: true,
       });
+      if (result?.matches?.length && onResult) onResult(result.matches[0]);
+      if (onEnd) onEnd();
 
-      // Listen to speech recognition results
-      SpeechRecognition.addListener('partialResults', (data) => {
-        if (data && data.matches && data.matches.length > 0) {
-          onResult(data.matches[0]);
-        }
-      });
     } else {
       // Web Browser Speech Recognition fallback
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -195,8 +198,7 @@ export async function startSpeechRecognition({
 export async function stopSpeechRecognition() {
   try {
     if (Capacitor.isNativePlatform()) {
-      await SpeechRecognition.stop().catch(() => {});
-      SpeechRecognition.removeAllListeners().catch(() => {});
+      SpeechRecognition.stop().catch(() => {});
     } else if (activeWebRecognition) {
       activeWebRecognition.stop();
       activeWebRecognition = null;

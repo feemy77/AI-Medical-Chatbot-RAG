@@ -60,6 +60,7 @@ export default function Home() {
       
       {/* Navigation Bar */}
       <nav
+        className="home-nav"
         style={{
           height: 'var(--header-height)',
           backgroundColor: 'var(--bg-secondary)',
@@ -73,19 +74,19 @@ export default function Home() {
           zIndex: 50,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }} onClick={() => navigate('/')}>
+        <div className="home-brand" style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }} onClick={() => navigate('/')}>
           <IconLogo size={32} />
           <div>
             <span style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em', display: 'block', lineHeight: 1.2 }}>
               MedAssist AI
             </span>
-            <span style={{ fontSize: '0.6875rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+            <span className="home-brand-tagline" style={{ fontSize: '0.6875rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               Clinical Intelligence Platform
             </span>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="home-nav-actions" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           {currentUser ? (
             <>
               <Link to="/chat" className="btn-ghost">
@@ -94,12 +95,12 @@ export default function Home() {
               <Link to="/dashboard" className="btn-ghost">
                 Dashboard
               </Link>
-              <Link to="/profile" className="btn-ghost">
+              <Link to="/profile" className="btn-ghost home-extra-action">
                 Profile
               </Link>
               <button
                 onClick={() => logout()}
-                className="btn-ghost"
+                className="btn-ghost home-extra-action"
                 style={{ color: 'var(--danger)' }}
               >
                 Sign Out

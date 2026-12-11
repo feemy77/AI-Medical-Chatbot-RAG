@@ -403,3 +403,16 @@ input::placeholder, textarea::placeholder {
   }
 }
 
+@media (max-width: 600px) {
+  .home-nav { padding: 0 12px !important; gap: 8px; }
+  .home-brand { min-width: 0; gap: 6px !important; }
+  .home-brand > div { min-width: 0; }
+  .home-brand > div > span:first-child { font-size: .9rem !important; white-space: nowrap; }
+  .home-brand-tagline, .home-extra-action, .workspace-security-badge, .workspace-dashboard-button { display: none !important; }
+  .home-nav-actions { gap: 2px !important; flex-shrink: 0; }
+  .home-nav-actions .btn-ghost { padding: 8px 5px; font-size: .75rem; }
+  .home-nav-actions .btn-primary { padding: 8px 10px !important; font-size: .75rem; white-space: nowrap; }
+  .workspace-breadcrumb { min-width: 0; gap: 4px !important; }
+  .workspace-breadcrumb > span { white-space: nowrap; }
+}
+

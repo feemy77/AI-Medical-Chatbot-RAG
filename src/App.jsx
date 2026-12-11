@@ -1,5 +1,7 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 
@@ -10,10 +12,34 @@ import Chat from './pages/Chat';
 import Profile from './pages/Profile';
 import Dashboard from './pages/Dashboard';
 
+function AndroidBackNavigation() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== 'android') return undefined;
+    let cancelled = false;
+    let handle;
+    CapacitorApp.addListener('backButton', ({ canGoBack }) => {
+      if (location.pathname === '/chat' || location.pathname === '/profile') {
+        navigate('/dashboard', { replace: true });
+      } else if (location.pathname === '/dashboard') {
+        CapacitorApp.minimizeApp();
+      } else if (canGoBack) {
+        navigate(-1);
+      } else {
+        CapacitorApp.minimizeApp();
+      }
+    }).then(listener => { if (cancelled) listener.remove(); else handle = listener; });
+    return () => { cancelled = true; if (handle) handle.remove(); };
+  }, [location.pathname, navigate]);
+  return null;
+}
+
 function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <AndroidBackNavigation />
         <Routes>
           {/* Public Routes */}
           <Route path="/" element={<Home />} />
