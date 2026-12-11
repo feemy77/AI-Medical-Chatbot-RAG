@@ -11,6 +11,10 @@ clinicalbert_local/
 # Node & Frontend
 node_modules/
 build/
+dist/
 .DS_Store
+android/.idea/
+*.jks
+*.keystore
 backend/my-custom-bert-doctor/
 backend/dataset/release_train_patients.json

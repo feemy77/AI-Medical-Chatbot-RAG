@@ -1,244 +1,401 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-
-// 🌟 PROFESSIONAL FIREBASE LOGOUT IMPORT
-import { auth } from '../firebase';
-import { signOut } from 'firebase/auth';
-
-const BACKEND_URL = '';// Backend URL
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import Layout from '../components/Layout';
+import {
+  IconUser,
+  IconEdit,
+  IconCheck,
+  IconAlert,
+  IconShield,
+  IconPlus,
+  IconUpload,
+  IconClose
+} from '../components/Icons';
 
 export default function Profile() {
   const navigate = useNavigate();
+  const { currentUser, userProfile, updateUserProfile } = useAuth();
 
-  // SECURITY GUARD
-  useEffect(() => {
-    if (localStorage.getItem('aiMedicalLoggedIn') !== 'true') {
-      navigate('/auth');
-    }
-  }, [navigate]);
-
-  const userEmail = localStorage.getItem('aiMedicalUserEmail') || 'patient@example.com';
-  const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem('aiMedicalTheme') === 'dark');
-
-  // DATA LOAD LOGIC (Local Fallback)
-  const getSavedData = (key) => {
-      const data = localStorage.getItem(`aiMedical_${key}_${userEmail}`);
-      return data || '';
-  };
-
-  // 🌟 NEW: Name Edit States
-  const [name, setName] = useState(() => localStorage.getItem('aiMedicalUserName') || 'Patient');
+  // Form States initialized from Firestore profile
+  const [name, setName] = useState(userProfile?.name || 'Patient');
   const [isEditingName, setIsEditingName] = useState(false);
+  const [age, setAge] = useState(userProfile?.age || '');
+  const [gender, setGender] = useState(userProfile?.gender || '');
+  const [bloodGroup, setBloodGroup] = useState(userProfile?.bloodGroup || '');
+  const [allergies, setAllergies] = useState(userProfile?.allergies || 'None');
+  const [profilePic, setProfilePic] = useState(userProfile?.profilePic || '');
 
-  const [age, setAge] = useState(() => getSavedData('Age'));
-  const [gender, setGender] = useState(() => getSavedData('Gender'));
-  const [bloodGroup, setBloodGroup] = useState(() => getSavedData('Blood'));
-  const [allergies, setAllergies] = useState(() => getSavedData('Allergies'));
-  const [profilePic, setProfilePic] = useState(() => getSavedData('ProfilePic'));
-
+  const [isSaving, setIsSaving] = useState(false);
   const [showSaveModal, setShowSaveModal] = useState(false);
-  const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [statusMessage, setStatusMessage] = useState({ text: '', type: '' });
 
-  // FETCH PROFILE FROM DATABASE ON LOAD
+  // Synchronize local states when userProfile updates
   useEffect(() => {
-    const fetchProfile = async () => {
-      if (!userEmail) return;
-      try {
-        const res = await fetch(`${BACKEND_URL}/api/profile/${userEmail}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data.age) setAge(data.age);
-          if (data.gender) setGender(data.gender);
-          if (data.blood_group) setBloodGroup(data.blood_group);
-          if (data.allergies && data.allergies !== 'None') setAllergies(data.allergies);
-          if (data.profile_pic) setProfilePic(data.profile_pic);
-          
-          // 🌟 Update name from DB
-          if (data.name) {
-            setName(data.name);
-            localStorage.setItem('aiMedicalUserName', data.name);
-          }
-        }
-      } catch (err) {
-        console.error("Error fetching profile from backend:", err);
-      }
-    };
-    fetchProfile();
-  }, [userEmail]);
+    if (userProfile) {
+      if (userProfile.name !== undefined) setName(userProfile.name || 'Patient');
+      if (userProfile.age !== undefined) setAge(userProfile.age || '');
+      if (userProfile.gender !== undefined) setGender(userProfile.gender || '');
+      if (userProfile.bloodGroup !== undefined) setBloodGroup(userProfile.bloodGroup || '');
+      if (userProfile.allergies !== undefined) setAllergies(userProfile.allergies || 'None');
+      if (userProfile.profilePic !== undefined) setProfilePic(userProfile.profilePic || '');
+    }
+  }, [userProfile]);
 
-  useEffect(() => { localStorage.setItem('aiMedicalTheme', isDarkMode ? 'dark' : 'light'); }, [isDarkMode]);
-
-  // HANDLE IMAGE UPLOAD
+  // Handle local image upload with automatic compression so it stays well under Firestore 1MB limit
   const handleImageChange = (e) => {
     const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setProfilePic(reader.result);
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setStatusMessage({ text: 'Image file size must be less than 5MB.', type: 'error' });
+      return;
     }
-  };
-
-  // DATA SAVE LOGIC (DATABASE + LOCALSTORAGE)
-  const saveMedicalProfile = async (e) => {
-    e.preventDefault();
-    try {
-      // 1. Save to Database First!
-      await fetch(`${BACKEND_URL}/api/profile/save`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: userEmail,
-          name: name, // 🌟 Updated name field
-          age: age,
-          gender: gender,
-          blood_group: bloodGroup,
-          profile_pic: profilePic,
-          allergies: allergies || "None"
-        })
-      });
-
-      // 2. Keep localStorage updated for fast UI loads
-      localStorage.setItem('aiMedicalUserName', name); // Save new name locally
-      localStorage.setItem(`aiMedical_Age_${userEmail}`, age);
-      localStorage.setItem(`aiMedical_Gender_${userEmail}`, gender);
-      localStorage.setItem(`aiMedical_Blood_${userEmail}`, bloodGroup);
-      localStorage.setItem(`aiMedical_Allergies_${userEmail}`, allergies);
-      if (profilePic) localStorage.setItem(`aiMedical_ProfilePic_${userEmail}`, profilePic);
-      
-      // 3. Show Success Modal
-      setIsEditingName(false); // Close edit input if open
-      setShowSaveModal(true); 
-    } catch (err) {
-      console.error('Error saving profile to database:', err);
-      alert('Failed to connect to backend database!');
-    }
-  };
-
-  const confirmLogout = async () => {
-    try {
-      await signOut(auth);
-      
-      const theme = localStorage.getItem('aiMedicalTheme');
-      Object.keys(localStorage).forEach(key => {
-        if (key.startsWith('aiMedical')) {
-          localStorage.removeItem(key);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 360;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
         }
-      });
-      if (theme) localStorage.setItem('aiMedicalTheme', theme);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        setProfilePic(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.onerror = () => setProfilePic(reader.result);
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
 
-      navigate('/');
-    } catch (error) {
-      console.error("Error logging out: ", error);
+  // Save profile directly to Firestore
+  const handleSaveProfile = async (e) => {
+    if (e) e.preventDefault();
+    setStatusMessage({ text: '', type: '' });
+    setIsSaving(true);
+
+    try {
+      await updateUserProfile({
+        name: name.trim() || 'Patient',
+        age: age,
+        gender: gender,
+        bloodGroup: bloodGroup,
+        allergies: allergies.trim() || 'None',
+        profilePic: profilePic || null,
+      });
+
+      // Synchronize localStorage for instant chatbot prompt injection
+      localStorage.setItem('aiMedicalUserName', name.trim() || 'Patient');
+      localStorage.setItem(`aiMedical_Allergies_${currentUser.email}`, allergies.trim() || 'None');
+
+      setIsEditingName(false);
+      setShowSaveModal(true);
+    } catch (err) {
+      console.error('Error saving profile to Firestore:', err);
+      setStatusMessage({ text: 'Failed to update profile: ' + err.message, type: 'error' });
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const theme = {
-    bgGradient: isDarkMode ? 'linear-gradient(135deg, #121212 0%, #1a242f 100%)' : 'linear-gradient(135deg, #f4f7f6 0%, #e0f7fa 100%)',
-    cardBg: isDarkMode ? '#1e1e1e' : '#ffffff', textMain: isDarkMode ? '#f1f1f1' : '#333333',
-    textMuted: isDarkMode ? '#aaaaaa' : '#777777', border: isDarkMode ? '#333333' : '#dddddd',
-    primary: '#0277bd', danger: '#dc3545', success: '#28a745',
-    avatarBg: isDarkMode ? '#2d2d2d' : '#e0f7fa', inputBg: isDarkMode ? '#2d2d2d' : '#f9f9f9'
-  };
+  const initials = (name || 'PA').slice(0, 2).toUpperCase();
 
   return (
-    <div style={{ position: 'absolute', top: 0, left: 0, width: '100vw', minHeight: '100vh', background: theme.bgGradient, color: theme.textMain, display: 'flex', flexDirection: 'column', alignItems: 'center', fontFamily: 'Arial, sans-serif', padding: '40px 0', overflowY: 'auto', transition: '0.3s' }}>
-      
-      <div style={{ width: '100%', maxWidth: '600px', display: 'flex', justifyContent: 'space-between', marginBottom: '20px', padding: '0 20px' }}>
-        <Link to="/chat" style={{ textDecoration: 'none', color: theme.primary, fontWeight: 'bold', fontSize: '16px', display: 'flex', alignItems: 'center', gap: '5px' }}>← Back to Chat</Link>
-        <button onClick={() => setShowLogoutModal(true)} style={{ backgroundColor: 'transparent', color: theme.danger, border: 'none', fontSize: '16px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px' }}>🚪 Log Out</button>
-      </div>
+    <Layout title="Patient Health Profile">
+      <div style={{ padding: '30px 24px', maxWidth: '800px', margin: '0 auto', width: '100%' }}>
 
-      <div style={{ backgroundColor: theme.cardBg, padding: '40px', borderRadius: '15px', boxShadow: isDarkMode ? '0 10px 30px rgba(0,0,0,0.5)' : '0 10px 30px rgba(0,0,0,0.08)', width: '90%', maxWidth: '600px', borderTop: `5px solid ${theme.primary}` }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '25px', borderBottom: `1px solid ${theme.border}`, paddingBottom: '30px', marginBottom: '30px' }}>
-          
+        {/* Status Message */}
+        {statusMessage.text && (
+          <div
+            style={{
+              padding: '12px 18px',
+              borderRadius: 'var(--radius-md)',
+              marginBottom: '20px',
+              fontSize: '0.875rem',
+              fontWeight: 600,
+              backgroundColor: statusMessage.type === 'error' ? 'var(--danger-bg)' : 'var(--success-bg)',
+              color: statusMessage.type === 'error' ? 'var(--danger)' : 'var(--success)',
+              border: `1px solid ${statusMessage.type === 'error' ? 'var(--danger)' : 'var(--success)'}`,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+            }}
+          >
+            {statusMessage.type === 'error' ? <IconAlert size={18} /> : <IconCheck size={18} />}
+            <span>{statusMessage.text}</span>
+          </div>
+        )}
+
+        {/* Profile Identity Card */}
+        <div
+          className="card"
+          style={{
+            padding: '28px',
+            marginBottom: '24px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '24px',
+            flexWrap: 'wrap',
+          }}
+        >
+          {/* Avatar with upload badge */}
           <div style={{ position: 'relative' }}>
-            <div style={{ width: '100px', height: '100px', backgroundColor: theme.avatarBg, borderRadius: '50%', display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: profilePic ? '0px' : '45px', border: `3px solid ${theme.primary}`, flexShrink: 0, overflow: 'hidden' }}>
+            <div
+              style={{
+                width: '84px',
+                height: '84px',
+                borderRadius: 'var(--radius-full)',
+                backgroundColor: 'var(--bg-tertiary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: '2px solid var(--border-default)',
+                overflow: 'hidden',
+                color: 'var(--accent-primary)',
+                fontWeight: 800,
+                fontSize: '1.5rem',
+              }}
+            >
               {profilePic ? (
-                <img src={profilePic} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                <img
+                  src={profilePic}
+                  alt="Profile"
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
               ) : (
-                '👤'
+                <span>{initials}</span>
               )}
             </div>
-            <label htmlFor="photo-upload" style={{ position: 'absolute', bottom: '0', right: '0', backgroundColor: theme.primary, color: 'white', width: '32px', height: '32px', borderRadius: '50%', display: 'flex', justifyContent: 'center', alignItems: 'center', cursor: 'pointer', border: `2px solid ${theme.cardBg}`, fontSize: '16px', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }}>
-              📷
+
+            <label
+              htmlFor="photo-upload"
+              style={{
+                position: 'absolute',
+                bottom: -2,
+                right: -2,
+                backgroundColor: 'var(--accent-primary)',
+                color: '#ffffff',
+                width: '28px',
+                height: '28px',
+                borderRadius: 'var(--radius-full)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                border: '2px solid var(--bg-secondary)',
+                boxShadow: 'var(--shadow-sm)',
+              }}
+              title="Upload Photo"
+            >
+              <IconUpload size={14} />
             </label>
-            <input id="photo-upload" type="file" accept="image/*" onChange={handleImageChange} style={{ display: 'none' }} />
+            <input
+              id="photo-upload"
+              type="file"
+              accept="image/*"
+              onChange={handleImageChange}
+              style={{ display: 'none' }}
+            />
           </div>
 
-          <div style={{ flex: 1 }}>
-            
-            {/* 🌟 NEW: INLINE NAME EDITING LOGIC */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '5px' }}>
+          {/* Details & In-Place Name Editor */}
+          <div style={{ flex: 1, minWidth: '220px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
               {isEditingName ? (
-                <>
-                  <input 
-                    type="text" 
-                    value={name} 
-                    onChange={(e) => setName(e.target.value)} 
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && setIsEditingName(false)}
                     autoFocus
-                    style={{ 
-                      fontSize: '20px', padding: '5px 10px', borderRadius: '5px', 
-                      border: `1px solid ${theme.primary}`, backgroundColor: theme.inputBg, 
-                      color: theme.textMain, outline: 'none', fontWeight: 'bold', width: '100%', maxWidth: '200px'
-                    }} 
+                    style={{
+                      fontSize: '1.1rem',
+                      fontWeight: 700,
+                      padding: '4px 10px',
+                      maxWidth: '220px',
+                    }}
                   />
-                  <button onClick={() => setIsEditingName(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '18px' }}>✔️</button>
-                </>
+                  <button
+                    onClick={() => setIsEditingName(false)}
+                    className="btn-icon"
+                    style={{ color: 'var(--success)' }}
+                    title="Confirm Name"
+                  >
+                    <IconCheck size={16} />
+                  </button>
+                </div>
               ) : (
                 <>
-                  <h2 style={{ margin: 0, fontSize: '24px' }}>{name}</h2>
-                  <button onClick={() => setIsEditingName(true)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '16px', color: theme.textMuted }}>✏️</button>
+                  <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+                    {name}
+                  </h2>
+                  <button
+                    onClick={() => setIsEditingName(true)}
+                    className="btn-icon"
+                    style={{ width: '28px', height: '28px', color: 'var(--text-tertiary)' }}
+                    title="Edit Name"
+                  >
+                    <IconEdit size={14} />
+                  </button>
                 </>
               )}
             </div>
 
-            <p style={{ color: theme.success, margin: '0 0 15px 0', fontSize: '14px', fontWeight: 'bold' }}>Active Member</p>
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <button onClick={() => navigate('/chat')} style={{ backgroundColor: theme.primary, color: 'white', padding: '8px 15px', borderRadius: '8px', border: 'none', fontSize: '14px', fontWeight: 'bold', cursor: 'pointer' }}>💬 Chat</button>
-              <button onClick={() => setIsDarkMode(!isDarkMode)} style={{ backgroundColor: 'transparent', color: theme.textMain, padding: '8px 15px', borderRadius: '8px', border: `1px solid ${theme.border}`, fontSize: '14px', cursor: 'pointer' }}>{isDarkMode ? '☀️' : '🌙'}</button>
+            <p style={{ fontSize: '0.8125rem', color: 'var(--text-tertiary)', margin: '0 0 10px 0' }}>
+              {currentUser?.email}
+            </p>
+
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <span className="badge badge-green">Verified Account</span>
+              <span className="badge badge-blue">Protected by Firestore Rules</span>
             </div>
           </div>
         </div>
 
-        <div>
-          <h3 style={{ margin: '0 0 20px 0', color: theme.primary, display: 'flex', alignItems: 'center', gap: '10px' }}>📋 Patient Medical Profile</h3>
-          <form onSubmit={saveMedicalProfile} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-            <div style={{ display: 'flex', gap: '15px' }}>
-              <div style={{ flex: 1 }}><label style={{ fontSize: '13px', color: theme.textMuted, fontWeight: 'bold' }}>Age</label><input type="number" value={age} onChange={(e) => setAge(e.target.value)} placeholder="e.g., 25" style={{ width: '100%', padding: '12px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: theme.inputBg, color: theme.textMain, outline: 'none', marginTop: '5px' }} /></div>
-              <div style={{ flex: 1 }}><label style={{ fontSize: '13px', color: theme.textMuted, fontWeight: 'bold' }}>Gender</label><select value={gender} onChange={(e) => setGender(e.target.value)} style={{ width: '100%', padding: '12px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: theme.inputBg, color: theme.textMain, outline: 'none', marginTop: '5px' }}><option value="">Select...</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select></div>
+        {/* Clinical Profile Settings Form */}
+        <div className="card" style={{ padding: '28px' }}>
+          <div style={{ marginBottom: '20px' }}>
+            <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: '0 0 4px 0' }}>
+              Clinical Attributes & Medication Safety
+            </h3>
+            <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', margin: 0 }}>
+              These parameters are automatically injected into the Clinical AI engine to screen for contraindications and personalize symptom assessment.
+            </p>
+          </div>
+
+          <form onSubmit={handleSaveProfile} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
+              <div>
+                <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                  Patient Age
+                </label>
+                <input
+                  type="number"
+                  value={age}
+                  onChange={(e) => setAge(e.target.value)}
+                  placeholder="e.g. 28"
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                  Biological Sex / Gender
+                </label>
+                <select
+                  value={gender}
+                  onChange={(e) => setGender(e.target.value)}
+                >
+                  <option value="">Select option...</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other / Non-specified</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                  ABO Blood Group
+                </label>
+                <select
+                  value={bloodGroup}
+                  onChange={(e) => setBloodGroup(e.target.value)}
+                >
+                  <option value="">Select blood group...</option>
+                  <option value="A+">A+</option>
+                  <option value="A-">A-</option>
+                  <option value="B+">B+</option>
+                  <option value="B-">B-</option>
+                  <option value="O+">O+</option>
+                  <option value="O-">O-</option>
+                  <option value="AB+">AB+</option>
+                  <option value="AB-">AB-</option>
+                </select>
+              </div>
             </div>
+
             <div>
-              <label style={{ fontSize: '13px', color: theme.textMuted, fontWeight: 'bold' }}>Blood Group</label>
-              <select value={bloodGroup} onChange={(e) => setBloodGroup(e.target.value)} style={{ width: '100%', padding: '12px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: theme.inputBg, color: theme.textMain, outline: 'none', marginTop: '5px' }}><option value="">Select...</option><option value="A+">A+</option><option value="A-">A-</option><option value="B+">B+</option><option value="B-">B-</option><option value="O+">O+</option><option value="O-">O-</option><option value="AB+">AB+</option><option value="AB-">AB-</option></select>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '6px' }}>
+                <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  Known Drug Allergies & Clinical Contraindications
+                </label>
+                <span style={{ fontSize: '0.6875rem', color: 'var(--accent-primary)', fontWeight: 600 }}>
+                  Active Contraindication Filter
+                </span>
+              </div>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: '0 0 8px 0' }}>
+                Specify any medications or substances you have adverse reactions to (e.g., Penicillin, Aspirin, Ibuprofen, Sulfa drugs).
+              </p>
+              <textarea
+                value={allergies}
+                onChange={(e) => setAllergies(e.target.value)}
+                placeholder="e.g. Penicillin, Paracetamol, Codeine"
+                rows="3"
+              />
             </div>
-            <div>
-              <label style={{ fontSize: '13px', color: theme.textMuted, fontWeight: 'bold' }}>Known Allergies / Past Illnesses</label>
-              <textarea value={allergies} onChange={(e) => setAllergies(e.target.value)} placeholder="e.g., Peanut allergy..." rows="3" style={{ width: '100%', padding: '12px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: theme.inputBg, color: theme.textMain, outline: 'none', marginTop: '5px', resize: 'vertical' }}></textarea>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="btn-primary"
+                style={{ minWidth: '180px' }}
+              >
+                {isSaving ? 'Updating Profile...' : 'Save Health Profile'}
+              </button>
             </div>
-            <button type="submit" style={{ backgroundColor: theme.success, color: 'white', padding: '15px', borderRadius: '8px', border: 'none', fontSize: '16px', fontWeight: 'bold', cursor: 'pointer', marginTop: '10px' }}>💾 Save Medical Profile</button>
           </form>
         </div>
+
       </div>
 
+      {/* Save Success Modal */}
       {showSaveModal && (
-        <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', backgroundColor: 'rgba(0, 0, 0, 0.6)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 100 }}>
-          <div style={{ backgroundColor: theme.cardBg, padding: '30px 40px', borderRadius: '15px', textAlign: 'center', borderTop: `5px solid ${theme.success}`, maxWidth: '350px' }}>
-            <div style={{ fontSize: '50px', marginBottom: '15px' }}>✅</div><h3 style={{ margin: '0 0 10px 0', fontSize: '24px' }}>Profile Saved!</h3><p style={{ color: theme.textMuted, marginBottom: '25px', fontSize: '15px' }}>Your medical details and photo have been updated in the Database.</p><button onClick={() => setShowSaveModal(false)} style={{ backgroundColor: theme.success, color: 'white', padding: '10px 30px', borderRadius: '25px', border: 'none', fontSize: '16px', fontWeight: 'bold', cursor: 'pointer' }}>OK</button>
+        <div className="modal-overlay">
+          <div className="modal-card" style={{ maxWidth: '380px', textAlign: 'center' }}>
+            <div
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 'var(--radius-full)',
+                backgroundColor: 'var(--success-bg)',
+                color: 'var(--success)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 16px auto',
+              }}
+            >
+              <IconCheck size={26} />
+            </div>
+
+            <h3 style={{ fontSize: '1.125rem', fontWeight: 800, margin: '0 0 8px 0' }}>
+              Profile Updated
+            </h3>
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '22px', lineHeight: '1.5' }}>
+              Your clinical attributes and allergy contraindications have been saved securely to cloud storage.
+            </p>
+
+            <button
+              onClick={() => setShowSaveModal(false)}
+              className="btn-primary"
+              style={{ width: '100%' }}
+            >
+              Dismiss
+            </button>
           </div>
         </div>
       )}
-      
-      {showLogoutModal && (
-        <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', backgroundColor: 'rgba(0, 0, 0, 0.6)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 100 }}>
-          <div style={{ backgroundColor: theme.cardBg, padding: '30px', borderRadius: '15px', textAlign: 'center', borderTop: `5px solid ${theme.danger}`, maxWidth: '350px', width: '90%' }}>
-            <div style={{ fontSize: '50px', marginBottom: '15px' }}>🚪</div><h3 style={{ margin: '0 0 10px 0', fontSize: '22px' }}>Logging Out?</h3><p style={{ color: theme.textMuted, marginBottom: '25px', fontSize: '15px' }}>Are you sure you want to log out?</p>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '15px' }}><button onClick={() => setShowLogoutModal(false)} style={{ backgroundColor: 'transparent', color: theme.textMain, padding: '10px 20px', borderRadius: '8px', border: `1px solid ${theme.border}`, cursor: 'pointer' }}>Cancel</button><button onClick={confirmLogout} style={{ backgroundColor: theme.danger, color: 'white', padding: '10px 20px', borderRadius: '8px', border: 'none', cursor: 'pointer' }}>Yes, Log Out</button></div>
-          </div>
-        </div>
-      )}
-    </div>
+    </Layout>
   );
 }

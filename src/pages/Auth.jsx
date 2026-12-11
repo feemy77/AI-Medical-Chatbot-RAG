@@ -1,107 +1,149 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { auth } from '../firebase'; 
-// 🌟 NEW: Added sendPasswordResetEmail
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail } from 'firebase/auth';
+import { auth, db } from '../firebase';
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  updateProfile,
+} from 'firebase/auth';
+import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { useAuth } from '../context/AuthContext';
+import { saveProfileToBackend } from '../utils/storageSync';
+import {
+  IconLogo,
+  IconAlert,
+  IconCheck,
+  IconArrowLeft,
+  IconShield,
+  IconSun,
+  IconMoon
+} from '../components/Icons';
 
 export default function Auth() {
   const [isLogin, setIsLogin] = useState(true);
-  const [showPopup, setShowPopup] = useState(false); 
-  
-  // Logic States
-  const [userName, setUserName] = useState(''); 
+  const [showPopup, setShowPopup] = useState(false);
+  const [isSigningUp, setIsSigningUp] = useState(false);
+
+  // Form States
+  const [userName, setUserName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
-  const [successMessage, setSuccessMessage] = useState(''); // 🌟 NEW: State for success messages
+  const [successMessage, setSuccessMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
   const navigate = useNavigate();
-  const isDarkMode = localStorage.getItem('aiMedicalTheme') === 'dark';
-
-  const theme = {
-    bg: isDarkMode ? '#121212' : '#f4f7f6', 
-    cardBg: isDarkMode ? '#1e1e1e' : '#ffffff',
-    textMain: isDarkMode ? '#f1f1f1' : '#333333', 
-    textMuted: isDarkMode ? '#aaaaaa' : '#777777',
-    inputBg: isDarkMode ? '#2d2d2d' : '#f9f9f9', 
-    border: isDarkMode ? '#333333' : '#dddddd',
-    primary: '#0277bd', 
-    danger: '#e63946',
-    success: '#28a745'
-  };
+  const { currentUser } = useAuth();
+  const [theme, setTheme] = useState(() => localStorage.getItem('aiMedicalTheme') || 'light');
 
   useEffect(() => {
-    if (localStorage.getItem('aiMedicalLoggedIn') === 'true') {
-      navigate('/');
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('aiMedicalTheme', theme);
+    localStorage.setItem('med-theme', theme);
+  }, [theme]);
+
+  const toggleTheme = () => setTheme(t => t === 'light' ? 'dark' : 'light');
+
+  useEffect(() => {
+    if (currentUser && !showPopup && !isSigningUp) {
+      navigate('/dashboard');
     }
-  }, [navigate]);
+  }, [currentUser, showPopup, isSigningUp, navigate]);
 
   const handleSubmit = async (e) => {
-    e.preventDefault(); 
-    setErrorMessage(''); 
+    e.preventDefault();
+    setErrorMessage('');
     setSuccessMessage('');
     setIsLoading(true);
 
     if (!isLogin) {
-      // 🌟 SIGNUP
+      // Sign up & Firestore + SQLite profile creation
+      setIsSigningUp(true);
       try {
+        const cleanName = userName.trim() || 'Patient';
+        localStorage.setItem('aiMedicalUserName', cleanName);
         const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-        await sendEmailVerification(userCredential.user);
-        localStorage.setItem('aiMedicalTempName', userName);
-        setShowPopup(true); 
+        const user = userCredential.user;
+        await updateProfile(user, { displayName: cleanName }).catch(() => { });
+
+        const newProfile = {
+          uid: user.uid,
+          name: cleanName,
+          email: user.email,
+          profilePic: null,
+          age: '',
+          gender: '',
+          bloodGroup: '',
+          allergies: 'None',
+        };
+
+        await Promise.allSettled([
+          setDoc(doc(db, 'profiles', user.uid), {
+            ...newProfile,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }, { merge: true }),
+          saveProfileToBackend(user, newProfile),
+        ]);
+
+        // Send email verification
+        await sendEmailVerification(user).catch(() => { });
+        setShowPopup(true);
       } catch (error) {
+        console.error('Signup error:', error);
         if (error.code === 'auth/email-already-in-use') {
-          setErrorMessage("This email is already registered. Please Login.");
+          setErrorMessage('This email is already registered. Please sign in.');
         } else if (error.code === 'auth/weak-password') {
-          setErrorMessage("Password must be at least 6 characters long.");
+          setErrorMessage('Password must be at least 6 characters long.');
+        } else if (error.code === 'auth/invalid-email') {
+          setErrorMessage('Please enter a valid email address.');
         } else {
           setErrorMessage(error.message);
         }
       }
     } else {
-      // 🌟 LOGIN
+      // Sign In
       try {
         const userCredential = await signInWithEmailAndPassword(auth, email, password);
-        
-        if (!userCredential.user.emailVerified) {
-          setErrorMessage("Please verify your email first. Check your inbox/spam folder.");
-          setIsLoading(false);
-          return;
-        }
+        const user = userCredential.user;
 
         localStorage.setItem('aiMedicalLoggedIn', 'true');
-        const savedName = localStorage.getItem('aiMedicalTempName') || 'Patient';
-        localStorage.setItem('aiMedicalUserName', savedName); 
-        localStorage.setItem('aiMedicalUserEmail', userCredential.user.email); 
-        localStorage.removeItem('aiMedicalChat'); 
-        
-        navigate('/');
+        localStorage.setItem('aiMedicalUserEmail', user.email);
+
+        navigate('/dashboard');
       } catch (error) {
-        if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
-          setErrorMessage("Invalid email or password!");
+        console.error('Login error:', error);
+        if (
+          error.code === 'auth/user-not-found' ||
+          error.code === 'auth/wrong-password' ||
+          error.code === 'auth/invalid-credential'
+        ) {
+          setErrorMessage('Invalid email or password.');
         } else {
           setErrorMessage(error.message);
         }
       }
     }
+    setIsSigningUp(false);
     setIsLoading(false);
   };
 
-  // 🌟 NEW: FORGOT PASSWORD FUNCTION
+  // Forgot password
   const handleForgotPassword = async () => {
     setErrorMessage('');
     setSuccessMessage('');
     if (!email) {
-      setErrorMessage("Please enter your Email Address first to reset your password.");
+      setErrorMessage('Please enter your email address first.');
       return;
     }
     try {
       await sendPasswordResetEmail(auth, email);
-      setSuccessMessage("Password reset link has been sent to your email!");
+      setSuccessMessage('Password reset link sent to your email.');
     } catch (error) {
       if (error.code === 'auth/user-not-found') {
-        setErrorMessage("No account found with this email address.");
+        setErrorMessage('No account found with this email address.');
       } else {
         setErrorMessage(error.message);
       }
@@ -110,6 +152,11 @@ export default function Auth() {
 
   const closePopupAndSwitch = () => {
     setShowPopup(false);
+    setIsSigningUp(false);
+    if (currentUser) {
+      navigate('/dashboard');
+      return;
+    }
     setIsLogin(true);
     setUserName('');
     setEmail('');
@@ -118,99 +165,248 @@ export default function Auth() {
 
   const toggleAuthMode = () => {
     setIsLogin(!isLogin);
-    setErrorMessage(''); 
+    setErrorMessage('');
     setSuccessMessage('');
   };
 
   return (
-    <div style={{ position: 'absolute', top: 0, left: 0, width: '100vw', minHeight: '100vh', backgroundColor: theme.bg, color: theme.textMain, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', fontFamily: 'Arial, sans-serif', overflow: 'hidden', margin: 0, padding: 0 }}>
-      
-      <div style={{ position: 'absolute', top: '20px', left: '30px', zIndex: 10 }}>
-        <Link to="/" style={{ textDecoration: 'none', color: theme.primary, fontWeight: 'bold', fontSize: '16px' }}>← Back to Home</Link>
+    <div
+      style={{
+        minHeight: '100vh',
+        backgroundColor: 'var(--bg-primary)',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: '24px',
+        position: 'relative',
+      }}
+    >
+      {/* Top Left Navigation Link */}
+      <div style={{ position: 'absolute', top: '24px', left: '24px' }}>
+        <Link
+          to="/"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            color: 'var(--text-secondary)',
+            fontSize: '0.875rem',
+            fontWeight: 600,
+          }}
+        >
+          <IconArrowLeft size={16} />
+          <span>Back to Home</span>
+        </Link>
       </div>
 
-      <div style={{ backgroundColor: theme.cardBg, padding: '40px 50px', borderRadius: '15px', boxShadow: isDarkMode ? '0 10px 30px rgba(0,0,0,0.5)' : '0 10px 30px rgba(0,0,0,0.08)', width: '100%', maxWidth: '400px', textAlign: 'center', borderTop: `5px solid ${theme.primary}` }}>
-        <div style={{ fontSize: '40px', marginBottom: '10px' }}>🩺</div>
-        
-        <h2 style={{ margin: '0 0 10px 0', fontSize: '28px' }}>
-          {isLogin ? 'Welcome Back' : 'Create Account'}
-        </h2>
-        
-        <p style={{ color: theme.textMuted, marginBottom: (errorMessage || successMessage) ? '15px' : '30px', fontSize: '15px' }}>
-          {isLogin ? 'Login to access your AI Medical Assistant' : 'Sign up to get personalized medical advice'}
-        </p>
+      {/* Top Right Theme Toggle */}
+      <div style={{ position: 'absolute', top: '24px', right: '24px' }}>
+        <button
+          onClick={toggleTheme}
+          className="btn-icon"
+          style={{ border: '1px solid var(--border-default)' }}
+          title="Toggle color theme"
+        >
+          {theme === 'light' ? <IconMoon size={16} /> : <IconSun size={16} />}
+        </button>
+      </div>
 
+      {/* Auth Card */}
+      <div
+        className="card"
+        style={{
+          padding: '36px 32px',
+          width: '100%',
+          maxWidth: '420px',
+          boxShadow: 'var(--shadow-xl)',
+        }}
+      >
+        <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+          <div style={{ display: 'inline-flex', justifyContent: 'center', marginBottom: '12px' }}>
+            <IconLogo size={42} />
+          </div>
+
+          <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: '0 0 6px 0', letterSpacing: '-0.02em' }}>
+            {isLogin ? 'Sign In to MedAssist AI' : 'Create Clinical Account'}
+          </h2>
+
+          <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.4 }}>
+            {isLogin
+              ? 'Access clinical consultations and encrypted health records'
+              : 'Register for personalized symptom intelligence and vitals logging'}
+          </p>
+        </div>
+
+        {/* Error / Success Notifications */}
         {errorMessage && (
-          <div style={{ backgroundColor: 'rgba(230, 57, 70, 0.1)', color: theme.danger, padding: '10px', borderRadius: '8px', marginBottom: '20px', fontSize: '14px', border: `1px solid ${theme.danger}` }}>
-            {errorMessage}
+          <div
+            style={{
+              padding: '10px 14px',
+              borderRadius: 'var(--radius-md)',
+              marginBottom: '16px',
+              fontSize: '0.8125rem',
+              fontWeight: 600,
+              backgroundColor: 'var(--danger-bg)',
+              color: 'var(--danger)',
+              border: '1px solid var(--danger)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <IconAlert size={16} />
+            <span>{errorMessage}</span>
           </div>
         )}
 
-        {/* 🌟 NEW: Success Message Display */}
         {successMessage && (
-          <div style={{ backgroundColor: 'rgba(40, 167, 69, 0.1)', color: theme.success, padding: '10px', borderRadius: '8px', marginBottom: '20px', fontSize: '14px', border: `1px solid ${theme.success}` }}>
-            {successMessage}
+          <div
+            style={{
+              padding: '10px 14px',
+              borderRadius: 'var(--radius-md)',
+              marginBottom: '16px',
+              fontSize: '0.8125rem',
+              fontWeight: 600,
+              backgroundColor: 'var(--success-bg)',
+              color: 'var(--success)',
+              border: '1px solid var(--success)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <IconCheck size={16} />
+            <span>{successMessage}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {!isLogin && (
-            <input 
-              type="text" 
-              placeholder="Full Name" 
-              value={userName}
-              onChange={(e) => setUserName(e.target.value)} 
-              required 
-              style={{ padding: '15px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: theme.inputBg, color: theme.textMain, fontSize: '15px', outline: 'none' }}
-            />
-          )}
-          <input 
-            type="email" 
-            placeholder="Email Address" 
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required 
-            style={{ padding: '15px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: theme.inputBg, color: theme.textMain, fontSize: '15px', outline: 'none' }} 
-          />
-          <input 
-            type="password" 
-            placeholder="Password (Min 6 chars)" 
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required={!successMessage} // Make it optional only if they are just resetting password
-            minLength="6"
-            style={{ padding: '15px', borderRadius: '8px', border: `1px solid ${theme.border}`, backgroundColor: theme.inputBg, color: theme.textMain, fontSize: '15px', outline: 'none' }} 
-          />
-          
-          {/* 🌟 NEW: Forgot Password Link */}
-          {isLogin && (
-            <div style={{ textAlign: 'right', marginTop: '-5px' }}>
-              <span onClick={handleForgotPassword} style={{ color: theme.primary, fontSize: '13px', cursor: 'pointer', fontWeight: 'bold' }}>
-                Forgot Password?
-              </span>
+            <div>
+              <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+                Full Name
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Dr. Alex Vance / Patient Name"
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+                required
+              />
             </div>
           )}
 
-          <button type="submit" disabled={isLoading} style={{ backgroundColor: isLoading ? theme.textMuted : theme.primary, color: 'white', padding: '15px', borderRadius: '8px', border: 'none', fontSize: '16px', fontWeight: 'bold', cursor: isLoading ? 'not-allowed' : 'pointer', marginTop: '5px', transition: '0.3s' }}>
-            {isLoading ? 'Processing... ⏳' : (isLogin ? 'Login 🚀' : 'Sign Up 🚀')}
+          <div>
+            <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+              Email Address
+            </label>
+            <input
+              type="email"
+              placeholder="name@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '4px' }}>
+              <label style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Password
+              </label>
+              {isLogin && (
+                <button
+                  type="button"
+                  onClick={handleForgotPassword}
+                  style={{
+                    color: 'var(--accent-primary)',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    padding: 0,
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Forgot password?
+                </button>
+              )}
+            </div>
+            <input
+              type="password"
+              placeholder="Minimum 6 characters"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength="6"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="btn-primary"
+            style={{ padding: '12px', fontSize: '0.9375rem', marginTop: '6px' }}
+          >
+            {isLoading ? 'Authenticating...' : (isLogin ? 'Sign In' : 'Create Account')}
           </button>
         </form>
 
-        <div style={{ marginTop: '25px', color: theme.textMuted, fontSize: '14px' }}>
-          {isLogin ? "Don't have an account? " : "Already have an account? "}
-          <span onClick={toggleAuthMode} style={{ color: theme.primary, fontWeight: 'bold', cursor: 'pointer', textDecoration: 'underline' }}>{isLogin ? 'Sign Up' : 'Login'}</span>
+        <div style={{ marginTop: '22px', textAlign: 'center', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+          {isLogin ? "Don't have an account? " : 'Already registered? '}
+          <button
+            type="button"
+            onClick={toggleAuthMode}
+            style={{
+              color: 'var(--accent-primary)',
+              fontWeight: 700,
+              background: 'none',
+              border: 'none',
+              cursor: 'pointer',
+              padding: 0,
+            }}
+          >
+            {isLogin ? 'Register now' : 'Sign in'}
+          </button>
         </div>
       </div>
 
+      {/* Account Verification Modal */}
       {showPopup && (
-        <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 100 }}>
-          <div style={{ backgroundColor: theme.cardBg, padding: '30px 40px', borderRadius: '15px', textAlign: 'center', boxShadow: '0 10px 40px rgba(0,0,0,0.5)', borderTop: `5px solid ${theme.success}`, maxWidth: '350px' }}>
-            <div style={{ fontSize: '50px', marginBottom: '15px' }}>📧</div>
-            <h3 style={{ margin: '0 0 10px 0', fontSize: '24px' }}>Verify Your Email</h3>
-            <p style={{ color: theme.textMuted, marginBottom: '25px', fontSize: '15px', lineHeight: '1.5' }}>
-              We've sent a verification link to <b>{email}</b>. Please check your inbox (or spam) and click the link to activate your account.
+        <div className="modal-overlay">
+          <div className="modal-card" style={{ textAlign: 'center', maxWidth: '380px' }}>
+            <div
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 'var(--radius-full)',
+                backgroundColor: 'var(--success-bg)',
+                color: 'var(--success)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 14px auto',
+              }}
+            >
+              <IconCheck size={26} />
+            </div>
+
+            <h3 style={{ fontSize: '1.125rem', fontWeight: 800, margin: '0 0 8px 0' }}>
+              Account Created
+            </h3>
+
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '22px', lineHeight: 1.5 }}>
+              A verification confirmation link has been sent to <strong>{email}</strong>.
             </p>
-            <button onClick={closePopupAndSwitch} style={{ backgroundColor: theme.success, color: 'white', padding: '12px 30px', borderRadius: '25px', border: 'none', fontSize: '16px', fontWeight: 'bold', cursor: 'pointer' }}>Back to Login</button>
+
+            <button
+              onClick={closePopupAndSwitch}
+              className="btn-primary"
+              style={{ width: '100%', padding: '10px' }}
+            >
+              Continue to Sign In
+            </button>
           </div>
         </div>
       )}

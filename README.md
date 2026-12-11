@@ -1,43 +1,106 @@
-# 🩺 AI Medical Chatbot with Hybrid RAG & Emergency Alert System
+# AI Medical Chatbot
 
-An advanced, full-stack AI healthcare assistant engineered for precise disease diagnosis, smart medication filtering, and emergency response. Developed as a Final Year Project (BSCS Artificial Intelligence) at PMAS Arid Agriculture University Rawalpindi.
+A medical information chatbot with a React web interface, a Python API, and an Android app built with Capacitor. The project combines an online Groq-powered consultation flow with a local dataset-based fallback, along with patient profile and health tracking features.
 
-## 🚀 Key Features
+> **Educational project:** Responses can be inaccurate or incomplete. This application is not a medical device and must not be used for diagnosis, prescribing, emergencies, or as a substitute for a qualified clinician. Clinical review and security work are required before use with real patients.
 
-*   **Hybrid RAG Architecture:** Integrates ClinicalBERT dense vector embeddings with TF-IDF keyword matching for highly accurate offline medical querying.
-*   **Massive Knowledge Base:** Powered by core clinical datasets combined with 10,000+ advanced records from the DDXPlus medical dataset.
-*   **Smart Allergy Filter:** Automatically scans patient profiles for drug allergies and safely filters out contraindicated medications in real-time.
-*   **Emergency Modal System:** Uses NLP to detect critical, life-threatening conditions (e.g., severe chest pain, strokes, breathing issues) and instantly triggers a UI blocker popup with direct 1122 dial access.
-*   **Bilingual Intelligence:** Fully operational in both professional English and local Roman Urdu, automatically detecting the user's language and adapting the response format.
-*   **Online/Offline Failover:** Seamlessly switches between the advanced Groq Llama-3.3 LLM (Online Mode) and the local Hybrid RAG engine (Offline Mode) without crashing.
+## Features
 
-## 📊 Datasets & Knowledge Base
+- Medical chat with online and local fallback paths, including English and Roman Urdu support.
+- Emergency-related prompts and a shortcut to call emergency services.
+- Patient profiles, chat history, health records, vitals, and medicine reminders.
+- Firebase authentication and Firestore integration, with local and backend storage paths.
+- Speech input and text-to-speech support, subject to device and browser capabilities.
+- Responsive web interface and an Android project using Capacitor.
 
-Due to GitHub's file size constraints, the primary heavy dataset files and local AI models are excluded from this repository. However, the Hybrid RAG engine processes the following locally:
-*   **DDXPlus Medical Dataset:** Over 10,000+ patient symptom records and clinical data (600MB+ JSON) used for pattern matching and scenario generation.
-*   **Symptom & Disease Base:** Multiple CSV datasets mapping symptom severity, disease precautions, and comprehensive drug side-effects.
-*   **ClinicalBERT Embeddings:** Locally cached vector embeddings optimized for offline, domain-specific medical querying without relying entirely on external APIs.
+## Technology
 
-## 🛠️ Tech Stack
+| Area | Technology |
+| --- | --- |
+| Web interface | React, Vite, CSS |
+| Android | Capacitor, Android Studio |
+| API | Python, FastAPI, Uvicorn |
+| AI and data | Groq API, CSV datasets, optional local ClinicalBERT resources |
+| Storage and authentication | SQLite, Firebase Authentication, Firestore |
 
-*   **Backend Engineering:** Python, FastAPI, SQLite
-*   **Machine Learning / AI:** PyTorch, Hugging Face Transformers (ClinicalBERT), Scikit-Learn (TF-IDF)
-*   **Large Language Model:** Llama-3.3-70B (via Groq API)
-*   **Frontend UI:** React.js, React Router, Modern CSS
-*   **Data Processing:** Pandas, NumPy
+## Project structure
 
-## ⚙️ How to Run Locally
+```text
+src/                 React pages, components, context, and utilities
+public/              Public web assets, including the app logo
+backend/             FastAPI application, datasets, and backend requirements
+api/                 Serverless API entry point
+android/             Capacitor Android project
+.env.example         Example environment variables
+```
 
-### 1. Backend Setup (FastAPI)
-```bash
-cd backend
-python -m venv venv
-venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
-2. Frontend Setup (React)
-Bash
-cd ai-medical-bot
+## Run locally
+
+### Requirements
+
+- Node.js and npm compatible with the versions in `package.json`.
+- Python and pip.
+- A Firebase project for authentication and Firestore features.
+- A Groq API key for the online AI consultation path. Without it, online responses are unavailable; local fallback capabilities depend on the data and optional models present.
+
+### 1. Configure the environment
+
+Copy `.env.example` to `.env` in the project root and replace the placeholders with your own settings. For local web development, set `VITE_API_URL=http://localhost:8000`. The backend loads `GROQ_API_KEY` from the environment or a `.env` file available to it.
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Never commit `.env`, API keys, patient information, or local database files. Vite variables prefixed with `VITE_` are included in the client build and must not contain private secrets. Firebase web configuration identifies a project; access to data must be protected by properly configured Firebase security rules.
+
+### 2. Start the API
+
+From the project root:
+
+```powershell
+python -m venv backend/venv
+.\backend\venv\Scripts\Activate.ps1
+pip install -r backend/requirements.txt
+python -m uvicorn main:app --app-dir backend --reload --port 8000
+```
+
+The API will be available at `http://127.0.0.1:8000`, with interactive documentation at `http://127.0.0.1:8000/docs`.
+
+### 3. Start the website
+
+Open another terminal in the project root:
+
+```powershell
 npm install
 npm run dev
-⚠️ Disclaimer: This AI-generated advice is for educational and preliminary relief purposes only and is not a substitute for professional medical consultation.
+```
+
+Open the local URL printed by Vite. To create a production web build, run `npm run build`.
+
+## Android app
+
+Install Android Studio, an Android SDK, and a Java version compatible with the Android Gradle build. Set `VITE_API_URL` to an HTTPS backend URL accessible from the phone: `localhost` on a phone refers to the phone itself, not your computer.
+
+After changing web code or environment variables, run from the project root:
+
+```powershell
+npm run cap:sync
+npm run cap:open
+```
+
+In Android Studio, let Gradle sync finish, then use **Build > Build APK(s)**. A debug APK is normally created at `android/app/build/outputs/apk/debug/app-debug.apk`. Rebuild and reinstall the APK after changing the backend URL or bundled web assets.
+
+## Data and deployment notes
+
+- The repository contains CSV datasets. Larger datasets, local model files, caches, virtual environments, and the SQLite database are excluded by `.gitignore`; local fallback behavior depends on which resources are available.
+- The API uses SQLite for several records. Some free hosting services have temporary filesystems, so records stored there may be lost after a restart or deployment. Plan persistent storage before relying on it.
+- The current API requires an authentication and authorization review before public deployment; patient records must not be exposed by user identifiers alone. Review Firebase rules and protect sensitive health information as well.
+- Free hosting and AI services have usage limits and availability conditions. Verify the chosen service's current free plan and billing settings before deployment.
+
+## Screenshots
+
+Screenshots of the home page, chat, dashboard, and Android app can be added here once available. Use demo accounts and remove personal or medical information before sharing images publicly.
+
+## Safety and limitations
+
+The chatbot's outputs and medication-related logic require independent clinical review. Emergency detection, allergy filtering, translations, and offline fallback are not guaranteed to catch every situation. Do not enter real patient information into a public deployment until its privacy and security controls have been assessed.

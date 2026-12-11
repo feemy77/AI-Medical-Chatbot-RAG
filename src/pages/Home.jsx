@@ -1,269 +1,384 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-
-// 🌟 PROFESSIONAL FIREBASE AUTH IMPORTS
-import { auth } from '../firebase';
-import { signOut, onAuthStateChanged } from 'firebase/auth';
+import { useAuth } from '../context/AuthContext';
+import {
+  IconLogo,
+  IconShield,
+  IconActivity,
+  IconStethoscope,
+  IconMic,
+  IconSun,
+  IconMoon,
+  IconArrowRight,
+  IconPhone,
+  IconAlert,
+  IconCheck
+} from '../components/Icons';
 
 export default function Home() {
   const navigate = useNavigate();
+  const { currentUser, userProfile, logout } = useAuth();
 
-  const [isLoggedIn, setIsLoggedIn] = useState(() => localStorage.getItem('aiMedicalLoggedIn') === 'true');
-  const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem('aiMedicalTheme') === 'dark');
-  
-  // Modals State
-  const [showLogoutModal, setShowLogoutModal] = useState(false);
-  const [showDisclaimer, setShowDisclaimer] = useState(false); // 🌟 NEW: Disclaimer State in Home
+  const [theme, setTheme] = useState(() => localStorage.getItem('aiMedicalTheme') || 'light');
+  const [showDisclaimer, setShowDisclaimer] = useState(false);
 
-  // 🌟 HELPER: Yeh function theme ke ilawa sab kuch dho dalega
-  const clearAllMedicalData = () => {
-    const theme = localStorage.getItem('aiMedicalTheme');
-    Object.keys(localStorage).forEach(key => {
-      if (key.startsWith('aiMedical')) {
-        localStorage.removeItem(key);
-      }
-    });
-    if (theme) localStorage.setItem('aiMedicalTheme', theme); // Theme bachao
-  };
-
-  // 🌟 MAGIC FIX: Session Storage Watchdog
   useEffect(() => {
-    const isNewSession = !sessionStorage.getItem('aiMedicalSessionActive');
-    
-    if (isNewSession) {
-      signOut(auth);
-      clearAllMedicalData();
-      sessionStorage.setItem('aiMedicalSessionActive', 'true');
-      setIsLoggedIn(false);
-    }
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('aiMedicalTheme', theme);
+    localStorage.setItem('med-theme', theme);
+  }, [theme]);
 
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (user) {
-        setIsLoggedIn(true);
-        localStorage.setItem('aiMedicalLoggedIn', 'true');
-      } else {
-        setIsLoggedIn(false);
-        clearAllMedicalData();
-      }
-    });
-
-    return () => unsubscribe();
-  }, []);
-
-  // 🌟 NEW: SHOW DISCLAIMER ON HOME SCREEN AFTER LOGIN
+  // Show medical disclaimer on first login if not yet seen
   useEffect(() => {
-    if (isLoggedIn) {
-      const userEmail = localStorage.getItem('aiMedicalUserEmail');
-      // Agar email hai aur disclaimer pehle nahi dekha, toh Home par hi show karo!
-      if (userEmail && localStorage.getItem(`aiMedical_DisclaimerSeen_${userEmail}`) !== 'true') {
+    if (currentUser?.email) {
+      const seen = localStorage.getItem(`aiMedical_DisclaimerSeen_${currentUser.email}`);
+      if (seen !== 'true') {
         setShowDisclaimer(true);
       }
     }
-  }, [isLoggedIn]);
+  }, [currentUser]);
 
   const acceptDisclaimer = () => {
-    const userEmail = localStorage.getItem('aiMedicalUserEmail');
-    if (userEmail) {
-      localStorage.setItem(`aiMedical_DisclaimerSeen_${userEmail}`, 'true');
+    if (currentUser?.email) {
+      localStorage.setItem(`aiMedical_DisclaimerSeen_${currentUser.email}`, 'true');
     }
     setShowDisclaimer(false);
   };
 
-  useEffect(() => {
-    localStorage.setItem('aiMedicalTheme', isDarkMode ? 'dark' : 'light');
-  }, [isDarkMode]);
-
   const handleConsultationClick = () => {
-    if (isLoggedIn) {
+    if (currentUser) {
       navigate('/chat');
     } else {
       navigate('/auth');
     }
   };
 
-  const handleLogoutClick = () => {
-    setShowLogoutModal(true);
-  };
-
-  const confirmLogout = async () => {
-    try {
-      await signOut(auth); // Firebase se session khatam
-      clearAllMedicalData(); // Local Storage khatam
-      setIsLoggedIn(false); 
-      setShowLogoutModal(false);
-    } catch (error) {
-      console.error("Error logging out: ", error);
-    }
-  };
-
-  const theme = {
-    bg: isDarkMode ? '#121212' : '#ffffff',
-    navBg: isDarkMode ? '#1f1f1f' : 'white',
-    heroBg: isDarkMode ? '#1a242f' : '#e0f7fa',
-    cardBg: isDarkMode ? '#1e1e1e' : '#ffffff', 
-    textMain: isDarkMode ? '#f1f1f1' : '#333333',
-    textHeading: isDarkMode ? '#64b5f6' : '#01579b',
-    textMuted: isDarkMode ? '#aaaaaa' : '#555555',
-    border: isDarkMode ? '#333333' : '#eeeeee',
-    heroBorder: isDarkMode ? '#2c3e50' : '#b2ebf2',
-    danger: '#dc3545',
-    primary: '#0277bd'
-  };
+  const toggleTheme = () => setTheme(t => t === 'light' ? 'dark' : 'light');
 
   return (
-    <div style={{
-      position: 'absolute', top: 0, left: 0, width: '100vw', minHeight: '100vh', overflowX: 'hidden',
-      fontFamily: 'Arial, sans-serif', backgroundColor: theme.bg, color: theme.textMain, display: 'flex', flexDirection: 'column',
-      margin: 0, padding: 0, transition: '0.3s'
-    }}>
-
+    <div style={{ minHeight: '100vh', backgroundColor: 'var(--bg-primary)', display: 'flex', flexDirection: 'column' }}>
+      
       {/* Navigation Bar */}
-      <nav style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '20px 50px', backgroundColor: theme.navBg, borderBottom: `1px solid ${theme.border}`, zIndex: 10, transition: '0.3s' }}>
-        <div style={{ fontSize: '22px', fontWeight: '900', color: theme.textHeading, letterSpacing: '1px' }}>
-          🩺 AI Driven Medical Chat-bot
+      <nav
+        style={{
+          height: 'var(--header-height)',
+          backgroundColor: 'var(--bg-secondary)',
+          borderBottom: '1px solid var(--border-default)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '0 32px',
+          position: 'sticky',
+          top: 0,
+          zIndex: 50,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: 'pointer' }} onClick={() => navigate('/')}>
+          <IconLogo size={32} />
+          <div>
+            <span style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em', display: 'block', lineHeight: 1.2 }}>
+              MedAssist AI
+            </span>
+            <span style={{ fontSize: '0.6875rem', fontWeight: 600, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              Clinical Intelligence Platform
+            </span>
+          </div>
         </div>
-        
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-          {!isLoggedIn ? (
-            <Link to="/auth" style={{ textDecoration: 'none', color: theme.textMain, fontWeight: 'bold', fontSize: '16px' }}>
-              Login / Signup
-            </Link>
-          ) : (
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {currentUser ? (
             <>
-              <Link to="/profile" style={{ textDecoration: 'none', color: theme.textMain, fontWeight: 'bold', fontSize: '16px' }}>
-                My Profile
+              <Link to="/chat" className="btn-ghost">
+                Consultation
               </Link>
-              <button 
-                onClick={handleLogoutClick} 
-                style={{ background: 'transparent', border: 'none', color: theme.danger, fontWeight: 'bold', fontSize: '16px', cursor: 'pointer' }}
+              <Link to="/dashboard" className="btn-ghost">
+                Dashboard
+              </Link>
+              <Link to="/profile" className="btn-ghost">
+                Profile
+              </Link>
+              <button
+                onClick={() => logout()}
+                className="btn-ghost"
+                style={{ color: 'var(--danger)' }}
               >
-                Log Out
+                Sign Out
               </button>
             </>
+          ) : (
+            <Link to="/auth" className="btn-primary" style={{ padding: '8px 18px' }}>
+              Sign In / Register
+            </Link>
           )}
 
           <button
-            onClick={() => setIsDarkMode(!isDarkMode)}
-            style={{ cursor: 'pointer', background: 'transparent', border: `1px solid ${theme.border}`, borderRadius: '20px', padding: '8px 15px', color: theme.textMain, fontSize: '15px', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 'bold' }}
+            onClick={toggleTheme}
+            className="btn-icon"
+            style={{ border: '1px solid var(--border-default)' }}
+            title="Toggle color theme"
           >
-            {isDarkMode ? '☀️ Light' : '🌙 Dark'}
+            {theme === 'light' ? <IconMoon size={16} /> : <IconSun size={16} />}
           </button>
         </div>
       </nav>
 
       {/* Hero Section */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', textAlign: 'center', padding: '40px 20px', backgroundColor: theme.heroBg, borderBottom: `1px solid ${theme.heroBorder}`, transition: '0.3s' }}>
-        <h1 style={{ fontSize: '55px', color: theme.textHeading, marginBottom: '20px', fontWeight: '900', maxWidth: '800px', lineHeight: '1.2' }}>
-          Your Personal AI Medical Assistant
-        </h1>
-        <p style={{ fontSize: '19px', color: theme.textMuted, maxWidth: '780px', margin: '0 auto 40px auto', lineHeight: '1.6' }}>
-          Get instant, AI-driven symptom analysis and preliminary medical advice 24/7.
-        </p>
-        <button
-          onClick={handleConsultationClick}
-          style={{ cursor: 'pointer', border: 'none', backgroundColor: '#0277bd', color: 'white', padding: '15px 40px', borderRadius: '30px', fontSize: '18px', fontWeight: 'bold', boxShadow: '0 4px 6px rgba(0,0,0,0.2)', transition: '0.3s' }}
+      <section
+        style={{
+          padding: '80px 24px 70px',
+          textAlign: 'center',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: 'var(--bg-secondary)',
+          borderBottom: '1px solid var(--border-default)',
+        }}
+      >
+        <div className="badge badge-blue" style={{ marginBottom: '20px' }}>
+          Enterprise Clinical AI & Retrieval-Augmented Generation
+        </div>
+
+        <h1
+          style={{
+            fontSize: 'clamp(2rem, 5vw, 3.25rem)',
+            fontWeight: 900,
+            color: 'var(--text-primary)',
+            maxWidth: '850px',
+            lineHeight: 1.18,
+            letterSpacing: '-0.03em',
+            marginBottom: '20px',
+          }}
         >
-          Start Free Consultation 🚀
-        </button>
-      </div>
+          Clinical-Grade Symptom Intelligence & Biomarker Analytics
+        </h1>
 
-      {/* Features */}
-      <div style={{ display: 'flex', justifyContent: 'center', gap: '30px', padding: '50px 20px', flexWrap: 'wrap', backgroundColor: theme.bg }}>
-        <div style={{ backgroundColor: theme.cardBg, padding: '30px', borderRadius: '15px', width: '260px', textAlign: 'center', boxShadow: '0 4px 10px rgba(0,0,0,0.05)', borderTop: '4px solid #0277bd' }}>
-          <div style={{ fontSize: '45px', marginBottom: '15px' }}>⚡</div>
-          <h3 style={{ color: theme.textMain }}>Instant Analysis</h3>
-        </div>
-        <div style={{ backgroundColor: theme.cardBg, padding: '30px', borderRadius: '15px', width: '260px', textAlign: 'center', boxShadow: '0 4px 10px rgba(0,0,0,0.05)', borderTop: '4px solid #28a745' }}>
-          <div style={{ fontSize: '45px', marginBottom: '15px' }}>🔒</div>
-          <h3 style={{ color: theme.textMain }}>Private & Secure</h3>
-        </div>
-      </div>
+        <p
+          style={{
+            fontSize: '1.125rem',
+            color: 'var(--text-secondary)',
+            maxWidth: '680px',
+            margin: '0 auto 36px auto',
+            lineHeight: 1.6,
+          }}
+        >
+          Bilingual symptom consultation in English and Roman Urdu, automated drug-allergy contraindication screening, and longitudinal vitals tracking.
+        </p>
 
-      {/* Footer */}
-      <div style={{ textAlign: 'center', padding: '20px', backgroundColor: theme.navBg, color: theme.textMuted, fontSize: '14px', borderTop: `1px solid ${theme.border}` }}>
-        © 2026 AI Driven Medical Chat-bot. All rights reserved.
-      </div>
+        <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', justifyContent: 'center' }}>
+          <button
+            onClick={handleConsultationClick}
+            className="btn-primary"
+            style={{ padding: '14px 32px', fontSize: '1rem', borderRadius: 'var(--radius-full)' }}
+          >
+            <span>Start Clinical Consultation</span>
+            <IconArrowRight size={18} />
+          </button>
 
-      {/* 🌟 NEW: DISCLAIMER MODAL IN HOME SCREEN */}
-      {showDisclaimer && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
-          backgroundColor: 'rgba(0,0,0,0.7)',
-          display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 9999,
-        }}>
-          <div style={{
-            backgroundColor: theme.cardBg, padding: '40px', borderRadius: '20px',
-            textAlign: 'center', maxWidth: '450px', width: '90%',
-            borderTop: `6px solid ${theme.primary}`,
-          }}>
-            <div style={{ fontSize: '60px', marginBottom: '20px' }}>🏥</div>
-            <h2 style={{ margin: '0 0 15px 0', color: theme.textMain, fontSize: '26px', fontWeight: '900' }}>
-              Medical Disclaimer
-            </h2>
-            <p style={{ color: theme.textMuted, marginBottom: '15px', fontSize: '16px', lineHeight: '1.6' }}>
-              This AI chatbot provides <strong>general medical information only</strong>.
-              It is <strong>not</strong> a replacement for professional medical advice,
-              diagnosis, or treatment.
-            </p>
-            <div style={{
-              backgroundColor: isDarkMode ? '#3a2a2a' : '#fff3cd',
-              borderLeft: `4px solid ${theme.danger}`,
-              padding: '15px', borderRadius: '5px', marginBottom: '30px', textAlign: 'left',
-            }}>
-              <p style={{ margin: 0, color: isDarkMode ? '#ffb3b3' : '#856404', fontSize: '14px', lineHeight: '1.5' }}>
-                <strong>⚠️ Emergency:</strong> In a severe medical emergency, visit a hospital
-                or call emergency services immediately.
-              </p>
-            </div>
+          {currentUser && (
             <button
-              onClick={acceptDisclaimer}
+              onClick={() => navigate('/dashboard')}
+              className="btn-secondary"
+              style={{ padding: '14px 28px', fontSize: '1rem', borderRadius: 'var(--radius-full)' }}
+            >
+              <span>View Health Dashboard</span>
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Feature Architecture Cards */}
+      <section
+        style={{
+          maxWidth: '1200px',
+          margin: '60px auto',
+          padding: '0 24px',
+          width: '100%',
+        }}
+      >
+        <div style={{ textAlign: 'center', marginBottom: '40px' }}>
+          <h2 style={{ fontSize: '1.6rem', fontWeight: 800, letterSpacing: '-0.02em', margin: '0 0 8px 0' }}>
+            Built for Clinical Accuracy & Patient Safety
+          </h2>
+          <p style={{ fontSize: '0.9375rem', color: 'var(--text-secondary)', margin: 0 }}>
+            Modern hybrid architecture combining localized medical models with cloud retrieval.
+          </p>
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+            gap: '24px',
+          }}
+        >
+          <div className="card" style={{ padding: '28px' }}>
+            <div
               style={{
-                backgroundColor: theme.primary, color: 'white',
-                padding: '14px 30px', borderRadius: '30px', border: 'none',
-                fontSize: '16px', fontWeight: 'bold', cursor: 'pointer', width: '100%',
+                width: 44,
+                height: 44,
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'var(--bg-active)',
+                color: 'var(--accent-primary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: '16px',
               }}
             >
-              I Understand & Agree
+              <IconStethoscope size={22} />
+            </div>
+            <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: '0 0 8px 0' }}>
+              RAG Clinical Retrieval
+            </h3>
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
+              Retrieves validated clinical protocols from structured medical vectors to reduce hallucination and improve diagnostic context.
+            </p>
+          </div>
+
+          <div className="card" style={{ padding: '28px' }}>
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'rgba(5, 150, 105, 0.1)',
+                color: 'var(--success)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: '16px',
+              }}
+            >
+              <IconShield size={22} />
+            </div>
+            <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: '0 0 8px 0' }}>
+              Allergy & Safety Filtering
+            </h3>
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
+              Automatic contraindication checks against the patient's recorded drug allergies before offering medication guidance.
+            </p>
+          </div>
+
+          <div className="card" style={{ padding: '28px' }}>
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'rgba(217, 119, 6, 0.1)',
+                color: 'var(--warning)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: '16px',
+              }}
+            >
+              <IconMic size={22} />
+            </div>
+            <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: '0 0 8px 0' }}>
+              Bilingual Voice Interface
+            </h3>
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
+              Speech-to-text and auditory responses supporting English and Roman Urdu for accessible regional patient communication.
+            </p>
+          </div>
+
+          <div className="card" style={{ padding: '28px' }}>
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'rgba(37, 99, 235, 0.1)',
+                color: 'var(--accent-primary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: '16px',
+              }}
+            >
+              <IconActivity size={22} />
+            </div>
+            <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: '0 0 8px 0' }}>
+              Vitals & BMI Monitoring
+            </h3>
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
+              Longitudinal tracking of blood pressure, pulse, body temperature, and body mass index stored securely in cloud history.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer
+        style={{
+          marginTop: 'auto',
+          borderTop: '1px solid var(--border-default)',
+          backgroundColor: 'var(--bg-secondary)',
+          padding: '24px 32px',
+          textAlign: 'center',
+          fontSize: '0.8125rem',
+          color: 'var(--text-tertiary)',
+        }}
+      >
+        MedAssist AI Platform — Clinical Intelligence & Educational Triage. All clinical data encrypted and protected.
+      </footer>
+
+      {/* Clinical Disclaimer Modal */}
+      {showDisclaimer && (
+        <div className="modal-overlay">
+          <div className="modal-card" style={{ maxWidth: '480px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
+              <div
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 'var(--radius-full)',
+                  backgroundColor: 'var(--bg-active)',
+                  color: 'var(--accent-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <IconShield size={20} />
+              </div>
+              <h3 style={{ fontSize: '1.125rem', fontWeight: 800, margin: 0 }}>
+                Important Clinical Notice
+              </h3>
+            </div>
+
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5, marginBottom: '16px' }}>
+              This platform provides preliminary educational insights and symptom categorization. It is not an automated doctor and does not replace emergency clinical evaluation.
+            </p>
+
+            <div
+              style={{
+                backgroundColor: 'var(--danger-bg)',
+                border: '1px solid var(--danger)',
+                padding: '12px 14px',
+                borderRadius: 'var(--radius-md)',
+                marginBottom: '20px',
+                fontSize: '0.8125rem',
+                color: 'var(--danger)',
+                lineHeight: 1.5,
+              }}
+            >
+              <strong>Emergency Warning:</strong> If experiencing acute chest distress, loss of consciousness, severe trauma, or airway compromise, contact emergency dispatch (1122) immediately.
+            </div>
+
+            <button
+              onClick={acceptDisclaimer}
+              className="btn-primary"
+              style={{ width: '100%', padding: '12px' }}
+            >
+              Acknowledge & Continue
             </button>
           </div>
         </div>
       )}
 
-      {/* LOGOUT MODAL */}
-      {showLogoutModal && (
-        <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', backgroundColor: 'rgba(0, 0, 0, 0.6)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
-          <div style={{ 
-            backgroundColor: theme.cardBg, 
-            padding: '30px', 
-            borderRadius: '15px', 
-            textAlign: 'center', 
-            boxShadow: '0 10px 40px rgba(0,0,0,0.5)', 
-            borderTop: `5px solid ${theme.danger}`, 
-            maxWidth: '350px', 
-            width: '90%' 
-          }}>
-            <div style={{ fontSize: '50px', marginBottom: '15px' }}>🚪</div>
-            <h3 style={{ margin: '0 0 10px 0', color: theme.textMain, fontSize: '22px' }}>Logging Out?</h3>
-            <p style={{ color: theme.textMuted, marginBottom: '25px', fontSize: '15px', lineHeight: '1.5' }}>
-              Are you sure you want to log out of your Medical Assistant account?
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '15px' }}>
-              <button 
-                onClick={() => setShowLogoutModal(false)} 
-                style={{ backgroundColor: 'transparent', color: theme.textMain, padding: '10px 20px', borderRadius: '8px', border: `1px solid ${theme.border}`, fontSize: '15px', fontWeight: 'bold', cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={confirmLogout} 
-                style={{ backgroundColor: theme.danger, color: 'white', padding: '10px 20px', borderRadius: '8px', border: 'none', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}
-              >
-                Yes, Log Out
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

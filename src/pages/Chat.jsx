@@ -1,81 +1,169 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { db } from '../firebase';
+import {
+  collection,
+  onSnapshot,
+} from 'firebase/firestore';
+import {
+  BACKEND_URL,
+  fetchChatsFromBackend,
+  mergeRecordsById,
+  readLocalCache,
+  writeLocalCache,
+  saveChatEverywhere,
+  renameChatEverywhere,
+  deleteChatEverywhere,
+} from '../utils/storageSync';
+import {
+  speakResponse,
+  stopSpeaking,
+  startSpeechRecognition,
+  stopSpeechRecognition
+} from '../utils/speech';
+import Layout from '../components/Layout';
+import {
+  IconPlus,
+  IconChat,
+  IconSend,
+  IconMic,
+  IconMicOff,
+  IconVolume,
+  IconVolumeOff,
+  IconEdit,
+  IconTrash,
+  IconCheck,
+  IconClose,
+  IconAlert,
+  IconPhone,
+  IconStethoscope,
+  IconUser,
+  IconArrowLeft
+} from '../components/Icons';
 
-const BACKEND_URL = '';
 export default function Chat() {
-  const navigate = useNavigate();
-  const userEmail = localStorage.getItem('aiMedicalUserEmail') || '';
-  const storedName = localStorage.getItem('aiMedicalUserName') || 'Guest';
+  const location = useLocation();
+  const { currentUser, userProfile } = useAuth();
 
-  useEffect(() => {
-    if (localStorage.getItem('aiMedicalLoggedIn') !== 'true') {
-      navigate('/auth');
-    }
-  }, [navigate]);
+  const userDisplayName = userProfile?.name || localStorage.getItem('aiMedicalUserName') || 'Patient';
+  const userAllergies =
+    userProfile?.allergies ||
+    (currentUser?.email ? localStorage.getItem(`aiMedical_Allergies_${currentUser.email}`) : null) ||
+    'None';
 
+  const defaultGreetingText = `Hello ${userDisplayName}. I am your Clinical AI Assistant. Please describe your symptoms or medical concern in English or Roman Urdu.`;
   const defaultMsg = {
     sender: 'ai',
-    text: `Hello ${storedName}! I am your AI Medical Assistant. How are you feeling today? (English ya Roman Urdu mein likhein)`,
+    text: defaultGreetingText,
   };
 
-  const [messages, setMessages] = useState([defaultMsg]);
+  // Chat State (empty array renders defaultGreetingText dynamically until a chat starts)
+  const [messages, setMessages] = useState([]);
   const [chatHistory, setChatHistory] = useState([]);
   const [currentChatId, setCurrentChatId] = useState(null);
-  const [userProfilePic, setUserProfilePic] = useState(null);
-
   const [inputText, setInputText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [isDarkMode, setIsDarkMode] = useState(
-    () => localStorage.getItem('aiMedicalTheme') === 'dark'
-  );
+  const [saveNotice, setSaveNotice] = useState('');
+  const openedStateChatRef = useRef(null);
 
+  // Modals & Editing State
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [chatToDelete, setChatToDelete] = useState(null);
   const [editingChatId, setEditingChatId] = useState(null);
   const [editingTitle, setEditingTitle] = useState('');
 
-  // 🌟 Naye States Emergency Popup ke liye
+  // Emergency State
   const [showEmergencyModal, setShowEmergencyModal] = useState(false);
   const [emergencyMsgText, setEmergencyMsgText] = useState('');
 
+  // Voice Input (Speech-to-Text) State
+  const [isListening, setIsListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState('en-US'); // 'en-US' or 'ur-PK'
+  const [voiceError, setVoiceError] = useState('');
+
+  // Voice Output (Text-to-Speech) State
+  const [speakingMsgIdx, setSpeakingMsgIdx] = useState(null);
+
   const messagesEndRef = useRef(null);
 
-  // FETCH DATA FROM BACKEND
+  // Auto-scroll on new message
   useEffect(() => {
-    const fetchData = async () => {
-      if (!userEmail) return;
-
-      try {
-        const profileRes = await fetch(`${BACKEND_URL}/api/profile/${userEmail}`);
-        if (profileRes.ok) {
-          const profileData = await profileRes.json();
-          if (profileData.profile_pic) setUserProfilePic(profileData.profile_pic);
-          if (profileData.name) {
-             localStorage.setItem('aiMedicalUserName', profileData.name);
-          }
-        }
-
-        const chatsRes = await fetch(`${BACKEND_URL}/api/chats/${userEmail}`);
-        if (chatsRes.ok) {
-          const chatsData = await chatsRes.json();
-          setChatHistory(chatsData);
-        }
-      } catch (err) {
-        console.error('Error fetching data from backend:', err);
-      }
-    };
-    fetchData();
-  }, [userEmail]);
-
-  useEffect(() => { 
-    localStorage.setItem('aiMedicalTheme', isDarkMode ? 'dark' : 'light'); 
-  }, [isDarkMode]);
-  
-  useEffect(() => { 
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); 
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isTyping]);
 
+  // Load & sync chat conversations from local cache, Backend SQLite, and Firestore real-time listener
+  useEffect(() => {
+    if (!currentUser) {
+      setChatHistory([]);
+      return;
+    }
+
+    let isMounted = true;
+    const cached = readLocalCache(currentUser, 'chats', []);
+    if (cached.length > 0) {
+      setChatHistory(cached);
+    }
+
+    let backendChats = [];
+    fetchChatsFromBackend(currentUser).then((beList) => {
+      if (!isMounted || !beList.length) return;
+      backendChats = beList;
+      setChatHistory((prev) => {
+        const merged = mergeRecordsById(prev, beList, 'updatedAt');
+        writeLocalCache(currentUser, 'chats', merged);
+        return merged;
+      });
+    });
+
+    const chatsRef = collection(db, 'profiles', currentUser.uid, 'chats');
+    const unsubscribe = onSnapshot(
+      chatsRef,
+      (snapshot) => {
+        if (!isMounted) return;
+        const fsList = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...docSnap.data(),
+        }));
+        setChatHistory((prev) => {
+          const merged = mergeRecordsById(fsList, mergeRecordsById(backendChats, prev, 'updatedAt'), 'updatedAt');
+          writeLocalCache(currentUser, 'chats', merged);
+          return merged;
+        });
+      },
+      (err) => {
+        console.error('Error syncing chats from Firestore:', err);
+      }
+    );
+
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
+  }, [currentUser]);
+
+  // Open specific chat if navigated from Dashboard with state.chatId
+  useEffect(() => {
+    const targetId = location.state?.chatId;
+    if (targetId && openedStateChatRef.current !== targetId && chatHistory.length > 0) {
+      const target = chatHistory.find((c) => c.id === targetId);
+      if (target) {
+        openedStateChatRef.current = targetId;
+        setMessages(Array.isArray(target.savedChat) && target.savedChat.length > 0 ? target.savedChat : [{ sender: 'ai', text: defaultGreetingText }]);
+        setCurrentChatId(target.id);
+      }
+    }
+  }, [location.state, chatHistory, defaultGreetingText]);
+
+  // Clean up speech recognition & synthesis when component unmounts
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+      stopSpeechRecognition();
+    };
+  }, []);
+
+  // ── DELETE CHAT LOGIC ────────────────────────────────────────────────────────
   const handleDeleteClick = (id, e) => {
     e.stopPropagation();
     setChatToDelete(id);
@@ -83,12 +171,16 @@ export default function Chat() {
   };
 
   const confirmDelete = async () => {
-    if (chatToDelete !== null) {
+    if (chatToDelete !== null && currentUser) {
       try {
-        await fetch(`${BACKEND_URL}/api/chats/${chatToDelete}`, { method: 'DELETE' });
-        setChatHistory(chatHistory.filter(c => c.id !== chatToDelete));
+        await deleteChatEverywhere(db, currentUser, chatToDelete);
+        setChatHistory(prev => {
+          const filtered = prev.filter(c => c.id !== chatToDelete);
+          writeLocalCache(currentUser, 'chats', filtered);
+          return filtered;
+        });
         if (currentChatId === chatToDelete) {
-          setMessages([defaultMsg]);
+          setMessages([]);
           setCurrentChatId(null);
         }
       } catch (err) {
@@ -99,11 +191,7 @@ export default function Chat() {
     setChatToDelete(null);
   };
 
-  const cancelDelete = () => {
-    setShowDeleteModal(false);
-    setChatToDelete(null);
-  };
-
+  // ── EDIT TITLE LOGIC ─────────────────────────────────────────────────────────
   const startEditing = (id, currentTitle, e) => {
     e.stopPropagation();
     setEditingChatId(id);
@@ -112,24 +200,19 @@ export default function Chat() {
 
   const saveEdit = async (id, e) => {
     if (e) e.stopPropagation();
-    if (editingTitle.trim() !== '') {
-      const updatedHistory = chatHistory.map(c => c.id === id ? { ...c, title: editingTitle } : c);
-      setChatHistory(updatedHistory);
-      setEditingChatId(null);
-      
-      const chatToUpdate = updatedHistory.find(c => c.id === id);
-      if (chatToUpdate) {
-        await fetch(`${BACKEND_URL}/api/chats/save`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: id,
-            user_email: userEmail,
-            title: editingTitle, 
-            messages: chatToUpdate.savedChat
-          })
+    if (editingTitle.trim() !== '' && currentUser) {
+      const newTitle = editingTitle.trim();
+      try {
+        await renameChatEverywhere(db, currentUser, id, newTitle);
+        setChatHistory(prev => {
+          const updated = prev.map(c => c.id === id ? { ...c, title: newTitle, updatedAt: Date.now() } : c);
+          writeLocalCache(currentUser, 'chats', updated);
+          return updated;
         });
+      } catch (err) {
+        console.error('Error renaming chat:', err);
       }
+      setEditingChatId(null);
     }
   };
 
@@ -138,34 +221,38 @@ export default function Chat() {
     setEditingChatId(null);
   };
 
+  // ── EXTRACT INTERACTIVE OPTIONS (A-E or 1-5) ──────────────────────────────────
   const extractOptions = (text) => {
+    if (!text) return [];
     const lines = text.split('\n');
     const options = [];
     lines.forEach(line => {
       const trimmed = line.trim();
-      if (/^[A-E][\)\.]\s/.test(trimmed)) {
+      if (/^[A-E][\)\.]\s/.test(trimmed) || /^[1-5][\)\.]\s/.test(trimmed)) {
         options.push(trimmed);
       }
     });
     return options;
   };
 
-  // 🌟 UPDATE: Ab yeh object return karega taake humein 'source' ka pata chal sake
-  const getAIResponse = async (userMessageText, currentMessagesList) => {
+  // ── CONSULTATION API CALL ─────────────────────────────────────────────────────
+  const getAIResponse = async (userMessageText, currentMessagesList, chatId) => {
     try {
-      const patientAllergies = localStorage.getItem(`aiMedical_Allergies_${userEmail}`) || 'None';
       const conversationHistory = currentMessagesList.map(m => ({
         role: m.sender === 'user' ? 'user' : 'assistant',
         content: m.text
       }));
 
       const response = await fetch(`${BACKEND_URL}/api/consultation`, {
-        method:  'POST',
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          symptoms:     userMessageText,
-          allergies:    patientAllergies,
+          symptoms: userMessageText,
+          allergies: userAllergies,
           conversation: conversationHistory,
+          user_email: currentUser?.email || '',
+          user_uid: currentUser?.uid || '',
+          chat_id: chatId || '',
         }),
       });
 
@@ -175,159 +262,221 @@ export default function Chat() {
       }
 
       const data = await response.json();
-      return { text: data.ai_response, source: data.source }; // 🌟 Updated Return
-
+      return { text: data.ai_response, source: data.source };
     } catch (error) {
       console.error('Backend error:', error.message);
-      return { 
-        text: `⚠️ Backend se connect nahi ho saka.\n\nYeh check karo:\n• Backend chal raha hai? (uvicorn main:app --reload --port 8000)\n• Error: ${error.message}`, 
-        source: 'error' 
+      return {
+        text: `Unable to connect to clinical engine.\n\nPlease verify that the backend server is active (port 8000).\nDetails: ${error.message}`,
+        source: 'error'
       };
     }
   };
 
   const startNewChat = () => {
-    setMessages([defaultMsg]);
+    stopSpeaking();
+    setMessages([]);
     setCurrentChatId(null);
     setInputText('');
+    setSaveNotice('');
   };
 
+  const persistChatState = async (chatIdToSave, titleToSave, msgsToSave) => {
+    if (!currentUser) return;
+    const updatedChatObj = {
+      id: chatIdToSave,
+      title: titleToSave,
+      savedChat: msgsToSave,
+      updatedAt: Date.now(),
+    };
+
+    setChatHistory(prev => {
+      const merged = mergeRecordsById([updatedChatObj], prev, 'updatedAt');
+      writeLocalCache(currentUser, 'chats', merged);
+      return merged;
+    });
+
+    const result = await saveChatEverywhere(db, currentUser, updatedChatObj);
+    if (!result.firestoreOk && !result.backendOk) {
+      setSaveNotice('Saved locally in browser cache. Cloud/database sync pending.');
+    } else {
+      setSaveNotice('');
+    }
+  };
+
+  // ── SEND MESSAGE & SAVE TO FIRESTORE + SQLITE ────────────────────────────────
   const sendMsg = async (textToSend) => {
     const queryText = textToSend || inputText;
     if (!queryText.trim() || isTyping) return;
     const text = queryText.trim();
 
-    const updatedMessages = [...messages, { sender: 'user', text }];
+    stopSpeaking();
+    setSpeakingMsgIdx(null);
+
+    let chatIdToSave = currentChatId;
+    let titleToSave = text.length > 28 ? text.substring(0, 28) + '...' : text;
+    if (chatIdToSave !== null) {
+      const existing = chatHistory.find(c => c.id === chatIdToSave);
+      if (existing?.title) titleToSave = existing.title;
+    } else {
+      chatIdToSave = 'chat_' + Date.now();
+      setCurrentChatId(chatIdToSave);
+    }
+
+    const baseMessages = messages.length > 0 ? messages : [defaultMsg];
+    const updatedMessages = [...baseMessages, { sender: 'user', text }];
     setMessages(updatedMessages);
     if (!textToSend) setInputText('');
     setIsTyping(true);
 
-    const aiReplyObj = await getAIResponse(text, updatedMessages); // 🌟 Receives object
+    // Save user message immediately so progress is never lost mid-request
+    await persistChatState(chatIdToSave, titleToSave, updatedMessages);
+
+    const aiReplyObj = await getAIResponse(text, updatedMessages, chatIdToSave);
     const finalMessages = [...updatedMessages, { sender: 'ai', text: aiReplyObj.text }];
 
     setIsTyping(false);
     setMessages(finalMessages);
 
-    // 🌟 🚨 EMERGENCY DETECTED - SHOW POPUP
+    // Emergency detection trigger
     if (aiReplyObj.source && aiReplyObj.source.startsWith('emergency_')) {
       setEmergencyMsgText(aiReplyObj.text);
       setShowEmergencyModal(true);
     }
 
-    // Save to Backend Database
-    let chatIdToSave = currentChatId;
-    let titleToSave = text.substring(0, 20) + '...';
+    await persistChatState(chatIdToSave, titleToSave, finalMessages);
+  };
 
-    if (chatIdToSave !== null) {
-      const existingChat = chatHistory.find(c => c.id === chatIdToSave);
-      if (existingChat) {
-        titleToSave = existingChat.title; 
-      }
-    }
-
-    if (chatIdToSave === null) {
-      chatIdToSave = Date.now().toString();
-      setCurrentChatId(chatIdToSave);
-      setChatHistory(prev => [{ id: chatIdToSave, title: titleToSave, savedChat: finalMessages }, ...prev]);
+  // ── VOICE INPUT (SPEECH-TO-TEXT) ─────────────────────────────────────────────
+  const toggleListening = async () => {
+    setVoiceError('');
+    if (isListening) {
+      await stopSpeechRecognition();
+      setIsListening(false);
     } else {
-      setChatHistory(prev => prev.map(c => c.id === chatIdToSave ? { ...c, savedChat: finalMessages } : c));
-    }
-
-    if (userEmail) {
-      try {
-        await fetch(`${BACKEND_URL}/api/chats/save`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: chatIdToSave,
-            user_email: userEmail,
-            title: titleToSave,
-            messages: finalMessages
-          })
-        });
-      } catch (err) {
-        console.error("Failed to save chat to DB:", err);
-      }
+      setIsListening(true);
+      await startSpeechRecognition({
+        lang: voiceLang,
+        onResult: (transcript) => {
+          setInputText(prev => (prev ? prev + ' ' : '') + transcript);
+        },
+        onError: (err) => {
+          setVoiceError(err);
+          setIsListening(false);
+        },
+        onEnd: () => {
+          setIsListening(false);
+        }
+      });
     }
   };
 
-  const theme = {
-    bg:      isDarkMode ? '#121212' : '#fafbfc',
-    side:    isDarkMode ? '#1e1e1e' : '#f0f4f8',
-    head:    isDarkMode ? '#1f1f1f' : '#ffffff',
-    text:    isDarkMode ? '#f1f1f1' : '#333333',
-    border:  isDarkMode ? '#333333' : '#dddddd',
-    bubble:  isDarkMode ? '#2d2d2d' : '#ffffff',
-    inputBg: isDarkMode ? '#2d2d2d' : '#f9f9f9',
-    muted:   isDarkMode ? '#aaaaaa' : '#888888',
-    danger:  '#dc3545',
-    primary: '#0277bd',
+  // ── VOICE OUTPUT (TEXT-TO-SPEECH) ────────────────────────────────────
+  const handleToggleSpeak = async (idx, text) => {
+    if (speakingMsgIdx === idx) {
+      await stopSpeaking();
+      setSpeakingMsgIdx(null);
+    } else {
+      setSpeakingMsgIdx(idx);
+      const isUrdu = text.includes('Main ek Medical') || text.includes('Bimari') || text.includes('Dawai') || text.includes('bukhar') || text.includes('dard');
+      await speakResponse(text, isUrdu ? 'roman_urdu' : 'english', () => {
+        setSpeakingMsgIdx(null);
+      });
+    }
   };
 
-  return (
-    <div style={{
-      position: 'absolute', top: 0, left: 0,
-      width: '100vw', height: '100vh',
-      display: 'flex', fontFamily: 'Arial, sans-serif',
-      backgroundColor: theme.bg, color: theme.text,
-      overflow: 'hidden', margin: 0, padding: 0,
-    }}>
+  // ── HIGH-END SIDEBAR EXTRA: NEW CONSULTATION & RECENT RECORDS ──────────
+  const sidebarConsultationList = (
+    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', boxSizing: 'border-box' }}>
+      
+      {/* Primary Action Button */}
+      <button
+        onClick={startNewChat}
+        className="btn-primary"
+        style={{
+          width: '100%',
+          padding: '10px 14px',
+          justifyContent: 'center',
+          gap: '8px',
+          fontSize: '0.8125rem',
+          marginBottom: '12px',
+          borderRadius: 'var(--radius-md)',
+          boxShadow: 'var(--shadow-sm)',
+        }}
+      >
+        <IconPlus size={16} />
+        <span>New Consultation</span>
+      </button>
 
-      {/* SIDEBAR */}
-      <div style={{
-        width: isSidebarOpen ? '280px' : '0px',
-        backgroundColor: theme.side,
-        borderRight: isSidebarOpen ? `1px solid ${theme.border}` : 'none',
-        transition: '0.3s', overflow: 'hidden',
-        display: 'flex', flexDirection: 'column', flexShrink: 0,
-      }}>
-        <div style={{ width: '280px', display: 'flex', flexDirection: 'column', height: '100%' }}>
-          <div style={{ padding: '20px' }}>
-            <button
-              onClick={startNewChat}
-              style={{
-                width: '100%', padding: '12px',
-                backgroundColor: theme.primary, color: 'white',
-                border: 'none', borderRadius: '8px',
-                cursor: 'pointer', fontWeight: 'bold', fontSize: '15px',
-              }}
-            >
-              ➕ New Chat
-            </button>
+      {/* History Section Header */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 6px 6px' }}>
+        <span style={{ fontSize: '0.6875rem', fontWeight: 700, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+          Recent Consultations
+        </span>
+        <span
+          style={{
+            fontSize: '0.6875rem',
+            color: 'var(--text-tertiary)',
+            backgroundColor: 'var(--bg-tertiary)',
+            padding: '2px 6px',
+            borderRadius: 'var(--radius-full)',
+            fontWeight: 700,
+          }}
+        >
+          {chatHistory.length}
+        </span>
+      </div>
+
+      {/* Dedicated History Scrollable Window (Fixed min/max height, no clipping!) */}
+      <div
+        style={{
+          minHeight: '130px',
+          maxHeight: '260px',
+          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '4px',
+          paddingRight: '2px',
+        }}
+      >
+        {chatHistory.length === 0 ? (
+          <div style={{ padding: '24px 10px', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: '0.75rem' }}>
+            No recorded sessions.
           </div>
-
-          <div style={{ flex: 1, overflowY: 'auto', padding: '0 15px' }}>
-            <p style={{ fontSize: '12px', color: theme.muted, fontWeight: 'bold', letterSpacing: '0.05em' }}>
-              RECENT CHATS
-            </p>
-
-            {chatHistory.length === 0 && (
-              <p style={{ fontSize: '13px', color: theme.muted, textAlign: 'center', marginTop: '30px' }}>
-                No chats yet. Start a new consultation!
-              </p>
-            )}
-
-            {chatHistory.map((chat) => (
+        ) : (
+          chatHistory.map((chat) => {
+            const isSelected = currentChatId === chat.id;
+            return (
               <div
                 key={chat.id}
                 onClick={() => {
                   if (editingChatId !== chat.id) {
-                    setMessages(chat.savedChat);
+                    setMessages(Array.isArray(chat.savedChat) && chat.savedChat.length > 0 ? chat.savedChat : [defaultMsg]);
                     setCurrentChatId(chat.id);
                   }
                 }}
                 style={{
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  padding: '10px',
-                  backgroundColor: currentChatId === chat.id
-                    ? (isDarkMode ? '#333' : '#e0eaf0') : theme.bubble,
-                  borderRadius: '8px', marginBottom: '8px', cursor: 'pointer',
-                  border: currentChatId === chat.id ? `1px solid ${theme.primary}` : 'none',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '9px 10px',
+                  minHeight: '40px',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: isSelected ? 'var(--bg-active)' : 'transparent',
+                  border: isSelected ? '1px solid var(--border-focus)' : '1px solid transparent',
+                  cursor: 'pointer',
+                  transition: 'background var(--transition-fast)',
+                  boxSizing: 'border-box',
+                }}
+                onMouseEnter={(e) => {
+                  if (!isSelected) e.currentTarget.style.backgroundColor = 'var(--bg-hover)';
+                }}
+                onMouseLeave={(e) => {
+                  if (!isSelected) e.currentTarget.style.backgroundColor = 'transparent';
                 }}
               >
                 {editingChatId === chat.id ? (
                   <div
-                    style={{ display: 'flex', width: '100%', alignItems: 'center', gap: '5px' }}
+                    style={{ display: 'flex', width: '100%', alignItems: 'center', gap: '6px' }}
                     onClick={(e) => e.stopPropagation()}
                   >
                     <input
@@ -335,307 +484,592 @@ export default function Chat() {
                       value={editingTitle}
                       onChange={(e) => setEditingTitle(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter')  saveEdit(chat.id);
+                        if (e.key === 'Enter') saveEdit(chat.id);
                         if (e.key === 'Escape') cancelEdit();
                       }}
                       autoFocus
                       style={{
-                        flex: 1, padding: '5px', borderRadius: '4px',
-                        border: `1px solid ${theme.primary}`,
-                        backgroundColor: theme.inputBg, color: theme.text,
-                        outline: 'none', fontSize: '13px',
+                        padding: '4px 8px',
+                        fontSize: '0.75rem',
+                        height: '28px',
+                        borderRadius: 'var(--radius-sm)',
                       }}
                     />
-                    <span onClick={(e) => saveEdit(chat.id, e)} style={{ cursor: 'pointer' }}>✔️</span>
-                    <span onClick={(e) => cancelEdit(e)}        style={{ cursor: 'pointer' }}>❌</span>
+                    <button
+                      onClick={(e) => saveEdit(chat.id, e)}
+                      style={{ padding: '4px', color: 'var(--success)' }}
+                      title="Save title"
+                    >
+                      <IconCheck size={14} />
+                    </button>
+                    <button
+                      onClick={(e) => cancelEdit(e)}
+                      style={{ padding: '4px', color: 'var(--text-tertiary)' }}
+                      title="Cancel"
+                    >
+                      <IconClose size={14} />
+                    </button>
                   </div>
                 ) : (
                   <>
-                    <div style={{
-                      fontSize: '14px', whiteSpace: 'nowrap',
-                      overflow: 'hidden', textOverflow: 'ellipsis', paddingRight: '10px',
-                    }}>
-                      💬 {chat.title}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        minWidth: 0,
+                        flex: 1,
+                      }}
+                    >
+                      <IconChat size={14} style={{ color: isSelected ? 'var(--accent-primary)' : 'var(--text-tertiary)', flexShrink: 0 }} />
+                      <span
+                        style={{
+                          fontSize: '0.8125rem',
+                          color: isSelected ? 'var(--accent-primary)' : 'var(--text-secondary)',
+                          fontWeight: isSelected ? 600 : 500,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          lineHeight: '1.4',
+                        }}
+                      >
+                        {chat.title}
+                      </span>
                     </div>
-                    <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-                      <span onClick={(e) => startEditing(chat.id, chat.title, e)} style={{ cursor: 'pointer' }}>✏️</span>
-                      <span onClick={(e) => handleDeleteClick(chat.id, e)}        style={{ cursor: 'pointer' }}>🗑️</span>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
+                      <button
+                        onClick={(e) => startEditing(chat.id, chat.title, e)}
+                        style={{
+                          padding: '4px',
+                          color: 'var(--text-tertiary)',
+                          borderRadius: '4px',
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                        title="Rename Consultation"
+                        onMouseEnter={(e) => e.currentTarget.style.color = 'var(--text-primary)'}
+                        onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-tertiary)'}
+                      >
+                        <IconEdit size={13} />
+                      </button>
+                      <button
+                        onClick={(e) => handleDeleteClick(chat.id, e)}
+                        style={{
+                          padding: '4px',
+                          color: 'var(--text-tertiary)',
+                          borderRadius: '4px',
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                        title="Delete Consultation"
+                        onMouseEnter={(e) => e.currentTarget.style.color = 'var(--danger)'}
+                        onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-tertiary)'}
+                      >
+                        <IconTrash size={13} />
+                      </button>
                     </div>
                   </>
                 )}
               </div>
-            ))}
-          </div>
-        </div>
+            );
+          })
+        )}
       </div>
+    </div>
+  );
 
-      {/* MAIN CHAT AREA */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100vh' }}>
-
-        {/* HEADER */}
-        <div style={{
-          padding: '15px 20px', borderBottom: `1px solid ${theme.border}`,
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          backgroundColor: theme.head,
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-            <button
-              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              style={{ background: 'none', border: 'none', fontSize: '22px', cursor: 'pointer', color: theme.text }}
-            >
-              ☰
-            </button>
-            <div style={{
-              width: '40px', height: '40px', backgroundColor: theme.primary,
-              borderRadius: '50%', display: 'flex', alignItems: 'center',
-              justifyContent: 'center', color: 'white', fontSize: '20px', overflow: 'hidden',
-            }}>
-              {userProfilePic
-                ? <img src={userProfilePic} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt="Profile" />
-                : '👤'}
-            </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '20px', fontWeight: '800' }}>🩺 Medical Chatbot</h3>
-              <p style={{ margin: 0, fontSize: '13px', color: '#28a745' }}>● Online (Hybrid RAG + LLM)</p>
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-            <button
-              onClick={() => navigate('/profile')}
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: theme.text, fontSize: '15px', fontWeight: 'bold' }}
-            >
-              👤 Profile
-            </button>
-            <button
-              onClick={() => navigate('/')}
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: theme.text, fontSize: '15px', fontWeight: 'bold' }}
-            >
-              🏠 Home
-            </button>
-            <button
-              onClick={() => setIsDarkMode(!isDarkMode)}
-              style={{
-                background: 'none', border: `1px solid ${theme.border}`,
-                borderRadius: '20px', padding: '5px 15px', cursor: 'pointer',
-                color: theme.text, display: 'flex', alignItems: 'center', gap: '5px',
-              }}
-            >
-              {isDarkMode ? '☀️ Light' : '🌙 Dark'}
-            </button>
-          </div>
-        </div>
-
-        {/* MESSAGES */}
-        <div style={{ flex: 1, padding: '20px', overflowY: 'auto', backgroundColor: theme.bg }}>
-          {messages.map((msg, idx) => {
+  return (
+    <Layout title="Clinical Consultation" sidebarExtra={sidebarConsultationList}>
+      <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - var(--header-height))', overflow: 'hidden' }}>
+        
+        {/* Messages Stream Container */}
+        <div
+          style={{
+            flex: 1,
+            overflowY: 'auto',
+            padding: '28px 24px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '20px',
+          }}
+        >
+          {(messages.length > 0 ? messages : [defaultMsg]).map((msg, idx) => {
             const isUser = msg.sender === 'user';
             const options = !isUser ? extractOptions(msg.text) : [];
+            const isSpeakingThis = speakingMsgIdx === idx;
 
             return (
               <div
                 key={idx}
                 style={{
-                  display: 'flex', flexDirection: 'column',
-                  alignItems: isUser ? 'flex-end' : 'flex-start',
-                  marginBottom: '20px',
+                  display: 'flex',
+                  justifyContent: isUser ? 'flex-end' : 'flex-start',
+                  gap: '12px',
+                  maxWidth: '860px',
+                  width: '100%',
+                  margin: '0 auto',
                 }}
               >
-                <div style={{
-                  maxWidth: '75%', padding: '15px 20px', borderRadius: '18px',
-                  backgroundColor: isUser ? theme.primary : theme.bubble,
-                  color: isUser ? 'white' : theme.text,
-                  border: !isUser ? `1px solid ${theme.border}` : 'none',
-                  lineHeight: '1.7', whiteSpace: 'pre-wrap', fontSize: '15px',
-                }}>
-                  <div>{msg.text}</div>
+                {/* AI Assistant Stethoscope Icon */}
+                {!isUser && (
+                  <div
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--accent-gradient)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#ffffff',
+                      flexShrink: 0,
+                      marginTop: '2px',
+                      boxShadow: 'var(--shadow-sm)',
+                    }}
+                  >
+                    <IconStethoscope size={18} />
+                  </div>
+                )}
 
+                {/* Message Bubble Container */}
+                <div
+                  style={{
+                    maxWidth: '80%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: isUser ? 'flex-end' : 'flex-start',
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: '14px 18px',
+                      borderRadius: isUser ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
+                      backgroundColor: isUser ? 'var(--bg-bubble-user)' : 'var(--bg-bubble-ai)',
+                      color: isUser ? '#ffffff' : 'var(--text-primary)',
+                      border: isUser ? 'none' : '1px solid var(--border-default)',
+                      boxShadow: 'var(--shadow-sm)',
+                      fontSize: '0.9375rem',
+                      lineHeight: '1.6',
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    {msg.text}
+
+                    {/* Text-to-Speech Playback Toggle */}
+                    {!isUser && idx > 0 && (
+                      <div
+                        style={{
+                          marginTop: '12px',
+                          paddingTop: '10px',
+                          borderTop: '1px solid var(--border-light)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                        }}
+                      >
+                        <button
+                          onClick={() => handleToggleSpeak(idx, msg.text)}
+                          className="btn-secondary"
+                          style={{
+                            padding: '4px 10px',
+                            fontSize: '0.75rem',
+                            borderRadius: 'var(--radius-sm)',
+                            gap: '6px',
+                            color: isSpeakingThis ? 'var(--danger)' : 'var(--text-secondary)',
+                          }}
+                        >
+                          {isSpeakingThis ? <IconVolumeOff size={14} /> : <IconVolume size={14} />}
+                          <span>{isSpeakingThis ? 'Stop Audio' : 'Audio Playback'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Interactive Option Chips (A-E or 1-5) */}
                   {options.length > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '12px', paddingTop: '10px', borderTop: `1px solid ${theme.border}` }}>
-                      <p style={{ fontSize: '12px', color: theme.primary, fontWeight: 'bold', margin: 0 }}>
-                        Tap an option to respond:
-                      </p>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    <div
+                      style={{
+                        marginTop: '10px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
+                        width: '100%',
+                      }}
+                    >
+                      <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-tertiary)' }}>
+                        Select Clinical Response:
+                      </span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                         {options.map((opt, optIdx) => (
                           <button
                             key={optIdx}
                             onClick={() => sendMsg(opt)}
                             disabled={isTyping}
+                            className="btn-secondary"
                             style={{
-                              fontSize: '13px',
-                              backgroundColor: isDarkMode ? '#333' : '#eef2f5',
-                              color: theme.text,
-                              border: `1px solid ${theme.border}`,
-                              padding: '8px 12px',
-                              borderRadius: '8px',
-                              cursor: isTyping ? 'not-allowed' : 'pointer',
-                              textAlign: 'left',
-                              fontWeight: '600',
-                              transition: '0.2s',
+                              padding: '6px 12px',
+                              fontSize: '0.8125rem',
+                              borderRadius: 'var(--radius-full)',
+                              borderColor: 'var(--border-default)',
+                              backgroundColor: 'var(--bg-secondary)',
                             }}
                           >
-                            ✨ {opt}
+                            {opt}
                           </button>
                         ))}
                       </div>
                     </div>
                   )}
                 </div>
+
+                {/* User Avatar */}
+                {isUser && (
+                  <div
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: 'var(--bg-tertiary)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'var(--text-secondary)',
+                      flexShrink: 0,
+                      marginTop: '2px',
+                      border: '1px solid var(--border-default)',
+                    }}
+                  >
+                    <IconUser size={16} />
+                  </div>
+                )}
               </div>
             );
           })}
 
+          {/* Typing Indicator */}
           {isTyping && (
-            <div style={{ display: 'flex', alignItems: 'flex-start', marginBottom: '20px' }}>
-              <div style={{
-                padding: '12px 20px', borderRadius: '18px',
-                backgroundColor: theme.bubble, color: theme.muted,
-                fontStyle: 'italic', border: `1px solid ${theme.border}`,
-              }}>
-                AI is analyzing... ⏳
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+                maxWidth: '860px',
+                width: '100%',
+                margin: '0 auto',
+              }}
+            >
+              <div
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--accent-gradient)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#ffffff',
+                  flexShrink: 0,
+                }}
+              >
+                <IconStethoscope size={18} />
+              </div>
+              <div
+                style={{
+                  padding: '12px 18px',
+                  borderRadius: '16px 16px 16px 4px',
+                  backgroundColor: 'var(--bg-bubble-ai)',
+                  border: '1px solid var(--border-default)',
+                  boxShadow: 'var(--shadow-sm)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                }}
+              >
+                <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                  Processing clinical symptom evaluation
+                </span>
+                <div className="typing-dots">
+                  <span />
+                  <span />
+                  <span />
+                </div>
               </div>
             </div>
           )}
+
           <div ref={messagesEndRef} />
         </div>
 
-        {/* INPUT BAR */}
-        <div style={{ padding: '20px', borderTop: `1px solid ${theme.border}`, backgroundColor: theme.head }}>
-          <div style={{
-            display: 'flex', maxWidth: '850px', margin: '0 auto',
-            border: `1px solid ${theme.border}`, borderRadius: '30px',
-            overflow: 'hidden', backgroundColor: theme.inputBg,
-          }}>
+        {/* Input Bar Area */}
+        <div
+          style={{
+            padding: '16px 24px',
+            borderTop: '1px solid var(--border-default)',
+            backgroundColor: 'var(--bg-secondary)',
+          }}
+        >
+          {saveNotice && (
+            <div
+              style={{
+                maxWidth: '860px',
+                margin: '0 auto 8px auto',
+                padding: '6px 12px',
+                backgroundColor: 'var(--bg-tertiary)',
+                color: 'var(--warning)',
+                border: '1px solid var(--warning)',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: '0.75rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              <IconAlert size={14} />
+              <span>{saveNotice}</span>
+            </div>
+          )}
+          {voiceError && (
+            <div
+              style={{
+                maxWidth: '860px',
+                margin: '0 auto 8px auto',
+                padding: '6px 12px',
+                backgroundColor: 'var(--danger-bg)',
+                color: 'var(--danger)',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: '0.75rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              <IconAlert size={14} />
+              <span>Voice input: {voiceError}</span>
+            </div>
+          )}
+
+          <div
+            style={{
+              maxWidth: '860px',
+              margin: '0 auto',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              backgroundColor: 'var(--bg-input)',
+              border: '1px solid var(--border-default)',
+              borderRadius: 'var(--radius-lg)',
+              padding: '4px 8px 4px 12px',
+              transition: 'border-color var(--transition-fast)',
+            }}
+          >
+            {/* Language Selector Pill */}
+            <button
+              onClick={() => setVoiceLang(voiceLang === 'en-US' ? 'ur-PK' : 'en-US')}
+              className="badge"
+              style={{
+                backgroundColor: 'var(--bg-secondary)',
+                border: '1px solid var(--border-default)',
+                color: 'var(--text-secondary)',
+                cursor: 'pointer',
+                fontSize: '0.6875rem',
+                fontWeight: 700,
+                padding: '4px 8px',
+              }}
+              title="Toggle speech language (English / Urdu)"
+            >
+              {voiceLang === 'en-US' ? 'EN' : 'UR'}
+            </button>
+
+            {/* Speech-to-Text Mic Button */}
+            <button
+              onClick={toggleListening}
+              className="btn-icon"
+              style={{
+                backgroundColor: isListening ? 'var(--danger)' : 'transparent',
+                color: isListening ? '#ffffff' : 'var(--text-secondary)',
+                borderRadius: 'var(--radius-full)',
+                width: 32,
+                height: 32,
+              }}
+              title={isListening ? 'Stop listening' : 'Record voice query'}
+            >
+              {isListening ? <IconMicOff size={16} /> : <IconMic size={16} />}
+            </button>
+
+            {/* Text Input */}
             <input
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && sendMsg()}
-              placeholder="Please describe your symptoms or medical condition..."
+              placeholder={isListening ? 'Listening... Speak your symptoms clearly' : 'Describe your symptoms, questions, or medical concern...'}
               disabled={isTyping}
               style={{
-                flex: 1, padding: '16px 25px', border: 'none', outline: 'none',
-                background: 'transparent', color: theme.text, fontSize: '16px',
-                cursor: isTyping ? 'not-allowed' : 'text',
+                flex: 1,
+                border: 'none',
+                backgroundColor: 'transparent',
+                padding: '10px 4px',
+                fontSize: '0.9375rem',
+                boxShadow: 'none',
               }}
             />
+
+            {/* Send Button */}
             <button
               onClick={() => sendMsg()}
               disabled={isTyping || !inputText.trim()}
+              className="btn-primary"
               style={{
-                padding: '0 30px',
-                backgroundColor: isTyping || !inputText.trim() ? theme.muted : theme.primary,
-                color: 'white', border: 'none',
-                cursor: isTyping || !inputText.trim() ? 'not-allowed' : 'pointer',
-                fontWeight: 'bold', fontSize: '16px', transition: '0.3s',
+                padding: '8px 16px',
+                fontSize: '0.8125rem',
+                borderRadius: 'var(--radius-md)',
               }}
             >
-              {isTyping ? '⏳' : 'Send 🚀'}
+              <span>Send</span>
+              <IconSend size={14} />
             </button>
           </div>
-          <p style={{ textAlign: 'center', fontSize: '12px', color: theme.muted, marginTop: '8px' }}>
-            AI-generated advice is not a substitute for professional medical consultation.
-          </p>
+
+          <div
+            style={{
+              textAlign: 'center',
+              fontSize: '0.6875rem',
+              color: 'var(--text-tertiary)',
+              marginTop: '6px',
+            }}
+          >
+            Clinical Assistant provides preliminary guidance. Always consult a licensed healthcare professional for diagnoses.
+          </div>
         </div>
+
       </div>
 
-      {/* 🚨 NAYA: EMERGENCY MODAL POPUP 🚨 */}
+      {/* Critical Medical Emergency Alert Modal */}
       {showEmergencyModal && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
-          backgroundColor: 'rgba(220, 53, 69, 0.2)', // Light red tint
-          backdropFilter: 'blur(5px)',
-          display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 999,
-        }}>
-          <div style={{
-            backgroundColor: theme.head, padding: '30px', borderRadius: '15px',
-            textAlign: 'center', borderTop: `8px solid ${theme.danger}`,
-            maxWidth: '500px', width: '90%', boxShadow: '0 10px 30px rgba(0,0,0,0.3)'
-          }}>
-            <div style={{ fontSize: '60px', marginBottom: '10px' }}>🚨</div>
-            <h2 style={{ color: theme.danger, margin: '0 0 15px 0' }}>MEDICAL EMERGENCY</h2>
-            
-            <div style={{ 
-              color: theme.text, fontSize: '15px', lineHeight: '1.6', 
-              marginBottom: '25px', whiteSpace: 'pre-wrap', textAlign: 'left', 
-              padding: '15px', backgroundColor: theme.bg, 
-              borderRadius: '8px', border: `1px solid ${theme.border}` 
-            }}>
+        <div className="modal-overlay">
+          <div
+            className="modal-card"
+            style={{
+              maxWidth: '540px',
+              borderTop: '4px solid var(--danger)',
+              padding: '24px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
+              <div
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 'var(--radius-full)',
+                  backgroundColor: 'var(--danger-bg)',
+                  color: 'var(--danger)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <IconAlert size={22} />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '1.125rem', fontWeight: 800, color: 'var(--danger)', margin: 0 }}>
+                  Critical Medical Emergency
+                </h3>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
+                  Immediate clinical intervention required
+                </span>
+              </div>
+            </div>
+
+            <div
+              style={{
+                backgroundColor: 'var(--bg-tertiary)',
+                padding: '14px 16px',
+                borderRadius: 'var(--radius-md)',
+                fontSize: '0.875rem',
+                lineHeight: '1.6',
+                color: 'var(--text-primary)',
+                marginBottom: '20px',
+                border: '1px solid var(--border-default)',
+                whiteSpace: 'pre-wrap',
+              }}
+            >
               {emergencyMsgText}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '15px' }}>
+            <div style={{ display: 'flex', gap: '10px' }}>
               <button
                 onClick={() => setShowEmergencyModal(false)}
-                style={{
-                  flex: 1, backgroundColor: 'transparent', color: theme.text,
-                  padding: '12px', borderRadius: '8px',
-                  border: `1px solid ${theme.border}`, fontSize: '15px', cursor: 'pointer',
-                  fontWeight: 'bold'
-                }}
+                className="btn-secondary"
+                style={{ flex: 1 }}
               >
-                Close
+                Acknowledge Warning
               </button>
-              
-              {/* Direct call button - Phone mein dialer open karega */}
+
               <a
                 href="tel:1122"
+                className="btn-danger"
                 style={{
-                  flex: 1, backgroundColor: theme.danger, color: 'white',
-                  padding: '12px', borderRadius: '8px', textDecoration: 'none',
-                  border: 'none', fontSize: '16px', fontWeight: 'bold', cursor: 'pointer',
-                  display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px'
+                  flex: 1,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  textDecoration: 'none',
+                  gap: '8px',
                 }}
               >
-                📞 Call 1122
+                <IconPhone size={16} />
+                <span>Call Emergency (1122)</span>
               </a>
             </div>
           </div>
         </div>
       )}
 
-      {/* DELETE MODAL */}
+      {/* Delete Consultation Confirmation Modal */}
       {showDeleteModal && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
-          backgroundColor: 'rgba(0,0,0,0.6)',
-          display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 100,
-        }}>
-          <div style={{
-            backgroundColor: theme.head, padding: '30px', borderRadius: '15px',
-            textAlign: 'center', borderTop: `5px solid ${theme.danger}`,
-            maxWidth: '350px', width: '90%',
-          }}>
-            <div style={{ fontSize: '50px', marginBottom: '15px' }}>⚠️</div>
-            <h3 style={{ margin: '0 0 10px 0', color: theme.text, fontSize: '22px' }}>Delete Chat?</h3>
-            <p style={{ color: theme.muted, marginBottom: '25px', fontSize: '15px', lineHeight: '1.5' }}>
-              Are you sure you want to permanently delete this conversation?
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '15px' }}>
-              <button
-                onClick={cancelDelete}
+        <div className="modal-overlay">
+          <div className="modal-card" style={{ maxWidth: '400px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
+              <div
                 style={{
-                  backgroundColor: 'transparent', color: theme.text,
-                  padding: '10px 20px', borderRadius: '8px',
-                  border: `1px solid ${theme.border}`, fontSize: '15px', cursor: 'pointer',
+                  width: 40,
+                  height: 40,
+                  borderRadius: 'var(--radius-full)',
+                  backgroundColor: 'var(--danger-bg)',
+                  color: 'var(--danger)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}
+              >
+                <IconTrash size={20} />
+              </div>
+              <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0 }}>
+                Delete Consultation?
+              </h3>
+            </div>
+            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '20px', lineHeight: '1.5' }}>
+              This consultation record will be permanently deleted from your secure cloud history.
+            </p>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+              <button
+                onClick={() => setShowDeleteModal(false)}
+                className="btn-secondary"
               >
                 Cancel
               </button>
               <button
                 onClick={confirmDelete}
-                style={{
-                  backgroundColor: theme.danger, color: 'white',
-                  padding: '10px 20px', borderRadius: '8px',
-                  border: 'none', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer',
-                }}
+                className="btn-danger"
               >
-                Yes, Delete
+                Delete Record
               </button>
             </div>
           </div>
         </div>
       )}
-    </div>
+    </Layout>
   );
 }
