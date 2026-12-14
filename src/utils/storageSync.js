@@ -404,10 +404,11 @@ export async function toggleReminderEverywhere(db, user, reminderId, active) {
 
 export async function deleteReminderEverywhere(db, user, reminderId) {
   if (!user) return;
-  await Promise.allSettled([
+  const [firestoreResult] = await Promise.allSettled([
     deleteDoc(doc(db, 'profiles', user.uid, 'reminders', reminderId)),
     backendFetch(`${BACKEND_URL}/api/reminders/${encodeURIComponent(reminderId)}`, {
       method: 'DELETE',
     }),
   ]);
+  if (firestoreResult.status === 'rejected') throw firestoreResult.reason;
 }

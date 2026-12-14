@@ -4,12 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { db } from '../firebase';
 import { saveReminderEverywhere, deleteReminderEverywhere } from '../utils/storageSync';
-
-function notificationId(id) {
-  let hash = 0;
-  for (const char of id) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
-  return (hash & 0x7fffffff) || 1;
-}
+import { buildReminderNotification, notificationId } from '../utils/reminderScheduler';
 
 export default function MedicineReminders({ user }) {
   const [items, setItems] = useState([]);
@@ -26,23 +21,6 @@ export default function MedicineReminders({ user }) {
       () => setMessage('Could not load reminders. Check your connection.'));
   }, [user]);
 
-  useEffect(() => {
-    if (Capacitor.isNativePlatform()) return undefined;
-    const shown = new Set();
-    const timer = window.setInterval(() => {
-      const now = new Date();
-      const minute = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      items.filter(item => item.active !== false && item.time === minute).forEach(item => {
-        const key = `${item.id}-${now.toDateString()}-${minute}`;
-        if (!shown.has(key)) {
-          shown.add(key);
-          if ('Notification' in window && Notification.permission === 'granted') new Notification('Medicine reminder', { body: `${item.medicineName}${item.dosage ? ` — ${item.dosage}` : ''}` });
-        }
-      });
-    }, 15000);
-    return () => window.clearInterval(timer);
-  }, [items]);
-
   const add = async (event) => {
     event.preventDefault();
     if (!name.trim() || !time || !user) return;
@@ -57,12 +35,12 @@ export default function MedicineReminders({ user }) {
       if (Capacitor.isNativePlatform()) {
         const permission = await LocalNotifications.requestPermissions();
         if (permission.display !== 'granted') { setMessage('Reminder saved. Enable notifications in Android settings to receive alerts.'); return; }
-        const [hour, minute] = time.split(':').map(Number);
-        await LocalNotifications.schedule({ notifications: [{ id: notificationId(id), title: 'Medicine reminder', body: `${item.medicineName}${item.dosage ? ` — ${item.dosage}` : ''}`, schedule: { on: { hour, minute }, allowWhileIdle: true } }] });
+        await LocalNotifications.schedule({ notifications: [buildReminderNotification(user.uid, item)] });
+        window.dispatchEvent(new Event('reminder-permission-changed'));
         setMessage('Reminder saved and daily notification scheduled on this device.');
       } else {
         const permission = 'Notification' in window ? await Notification.requestPermission() : 'unsupported';
-        setMessage(permission === 'granted' ? 'Reminder saved. Keep this dashboard open to receive browser alerts.' : 'Reminder saved. Allow browser notifications to receive alerts while this dashboard is open.');
+        setMessage(permission === 'granted' ? 'Reminder saved. Keep this website open to receive browser alerts.' : 'Reminder saved. Allow browser notifications to receive alerts while this website is open.');
       }
     } catch (error) { setMessage(error.message || 'Could not set up the reminder.'); }
     finally { setSaving(false); }
@@ -70,8 +48,8 @@ export default function MedicineReminders({ user }) {
 
   const remove = async (id) => {
     try {
-      if (Capacitor.isNativePlatform()) await LocalNotifications.cancel({ notifications: [{ id: notificationId(id) }] });
       await deleteReminderEverywhere(db, user, id);
+      if (Capacitor.isNativePlatform()) await LocalNotifications.cancel({ notifications: [{ id: notificationId(`${user.uid}:${id}`) }, { id: notificationId(id) }] });
     } catch { setMessage('Could not remove the reminder. Try again.'); }
   };
 
@@ -86,6 +64,6 @@ export default function MedicineReminders({ user }) {
     </form>
     {message && <p role="status" style={{ fontSize: '0.8125rem' }}>{message}</p>}
     {items.length === 0 ? <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>No reminders yet.</p> : items.map(item => <div key={item.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 0', borderTop: '1px solid var(--border-light)' }}><span>{item.medicineName}{item.dosage ? ` — ${item.dosage}` : ''} · {item.time}{item.active === false ? ' (paused)' : ''}</span><button className="btn-secondary" onClick={() => remove(item.id)} aria-label={`Delete ${item.medicineName} reminder`}>Delete</button></div>)}
-    <p style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem', marginBottom: 0 }}>{Capacitor.isNativePlatform() ? 'Notifications must be enabled on this device.' : 'Browser alerts require this dashboard to remain open.'}</p>
+    <p style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem', marginBottom: 0 }}>{Capacitor.isNativePlatform() ? 'Notifications must be enabled on this device.' : 'Browser alerts require this website to remain open.'}</p>
   </section>;
 }

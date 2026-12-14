@@ -4,6 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
+import ReminderService from './components/ReminderService';
 
 // Pages
 import Home from './pages/Home';
@@ -39,6 +40,7 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <ReminderService />
         <AndroidBackNavigation />
         <Routes>
           {/* Public Routes */}
