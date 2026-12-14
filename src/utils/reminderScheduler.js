@@ -13,8 +13,8 @@ export function buildReminderNotification(userId, reminder) {
     id: notificationId(`${userId}:${reminder.id}`),
     title: 'Medicine reminder',
     body: `${reminder.medicineName}${reminder.dosage ? ` — ${reminder.dosage}` : ''}`,
-    extra: { kind: 'medicine-reminder', userId, reminderId: reminder.id, time: reminder.time, name: reminder.medicineName, dosage: reminder.dosage || '' },
-    schedule: { on: { hour: Number(match[1]), minute: Number(match[2]) }, allowWhileIdle: true },
+    extra: { kind: 'medicine-reminder', userId, reminderId: reminder.id, time: reminder.time, name: reminder.medicineName, dosage: reminder.dosage || '', version: 2 },
+    schedule: { on: { hour: Number(match[1]), minute: Number(match[2]), second: 0 }, allowWhileIdle: true },
   };
 }
 
@@ -22,6 +22,8 @@ export async function reconcileReminders(userId, reminders, removeStale = true) 
   const permission = await LocalNotifications.checkPermissions();
   if (permission.display !== 'granted') return false;
   const desired = reminders.map(item => buildReminderNotification(userId, item)).filter(Boolean);
+  const exact = await LocalNotifications.checkExactNotificationSetting();
+  for (const notification of desired) notification.extra.exact = exact.exact_alarm === 'granted';
   const { notifications: pending } = await LocalNotifications.getPending();
   const managed = pending.filter(n => n.extra?.kind === 'medicine-reminder');
   const desiredById = new Map(desired.map(n => [n.id, n]));
@@ -30,7 +32,7 @@ export async function reconcileReminders(userId, reminders, removeStale = true) 
   if (stale.length) await LocalNotifications.cancel({ notifications: stale.map(({ id }) => ({ id })) });
   const changed = desired.filter(n => {
     const old = managed.find(p => p.id === n.id);
-    return !old || old.extra?.time !== n.extra.time || old.extra?.name !== n.extra.name || old.extra?.dosage !== n.extra.dosage;
+    return !old || old.extra?.time !== n.extra.time || old.extra?.name !== n.extra.name || old.extra?.dosage !== n.extra.dosage || old.extra?.exact !== n.extra.exact || old.extra?.version !== n.extra.version;
   });
   if (changed.length) await LocalNotifications.schedule({ notifications: changed });
   return true;

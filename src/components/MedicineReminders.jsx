@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
+import { App as CapacitorApp } from '@capacitor/app';
 import { db } from '../firebase';
 import { saveReminderEverywhere, deleteReminderEverywhere } from '../utils/storageSync';
 import { buildReminderNotification, notificationId } from '../utils/reminderScheduler';
@@ -13,6 +14,21 @@ export default function MedicineReminders({ user }) {
   const [time, setTime] = useState('');
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
+  const [exactAllowed, setExactAllowed] = useState(true);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return undefined;
+    let listener;
+    let active = true;
+    const check = async () => {
+      const status = await LocalNotifications.checkExactNotificationSetting();
+      if (active) setExactAllowed(status.exact_alarm === 'granted');
+      window.dispatchEvent(new Event('reminder-permission-changed'));
+    };
+    check().catch(console.error);
+    CapacitorApp.addListener('appStateChange', state => { if (state.isActive) check().catch(console.error); }).then(handle => { if (active) listener = handle; else handle.remove(); });
+    return () => { active = false; listener?.remove(); };
+  }, []);
 
   useEffect(() => {
     if (!user) return undefined;
@@ -37,7 +53,9 @@ export default function MedicineReminders({ user }) {
         if (permission.display !== 'granted') { setMessage('Reminder saved. Enable notifications in Android settings to receive alerts.'); return; }
         await LocalNotifications.schedule({ notifications: [buildReminderNotification(user.uid, item)] });
         window.dispatchEvent(new Event('reminder-permission-changed'));
-        setMessage('Reminder saved and daily notification scheduled on this device.');
+        const exact = await LocalNotifications.checkExactNotificationSetting();
+        setExactAllowed(exact.exact_alarm === 'granted');
+        setMessage(exact.exact_alarm === 'granted' ? 'Reminder saved and daily notification scheduled on this device.' : 'Reminder saved. Allow exact alarms for more accurate timing.');
       } else {
         const permission = 'Notification' in window ? await Notification.requestPermission() : 'unsupported';
         setMessage(permission === 'granted' ? 'Reminder saved. Keep this website open to receive browser alerts.' : 'Reminder saved. Allow browser notifications to receive alerts while this website is open.');
@@ -63,6 +81,7 @@ export default function MedicineReminders({ user }) {
       <button className="btn-primary" disabled={saving} type="submit">{saving ? 'Saving...' : 'Add reminder'}</button>
     </form>
     {message && <p role="status" style={{ fontSize: '0.8125rem' }}>{message}</p>}
+    {Capacitor.isNativePlatform() && !exactAllowed && <button className="btn-secondary" type="button" onClick={() => LocalNotifications.changeExactNotificationSetting().catch(() => setMessage('Enable alarms and reminders in Android settings.'))}>Enable exact reminder times</button>}
     {items.length === 0 ? <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>No reminders yet.</p> : items.map(item => <div key={item.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 0', borderTop: '1px solid var(--border-light)' }}><span>{item.medicineName}{item.dosage ? ` — ${item.dosage}` : ''} · {item.time}{item.active === false ? ' (paused)' : ''}</span><button className="btn-secondary" onClick={() => remove(item.id)} aria-label={`Delete ${item.medicineName} reminder`}>Delete</button></div>)}
     <p style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem', marginBottom: 0 }}>{Capacitor.isNativePlatform() ? 'Notifications must be enabled on this device.' : 'Browser alerts require this website to remain open.'}</p>
   </section>;
