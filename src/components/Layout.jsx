@@ -30,7 +30,7 @@ export default function Layout({ children, title, sidebarExtra, showBackToDashbo
 
   // Responsive sidebar states
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth < 1024 : false);
-  const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true));
+  const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : false));
   const [theme, setTheme] = useState(() => localStorage.getItem('aiMedicalTheme') || 'light');
 
   // Synchronize theme across entire DOM
@@ -40,19 +40,15 @@ export default function Layout({ children, title, sidebarExtra, showBackToDashbo
     localStorage.setItem('med-theme', theme);
   }, [theme]);
 
-  // Responsive resize handler
+  // Keyboard opening changes viewport height; only reset the drawer when the width breakpoint changes.
   useEffect(() => {
-    const handleResize = () => {
-      const mobile = window.innerWidth < 1024;
-      setIsMobile(mobile);
-      if (!mobile) {
-        setSidebarOpen(true);
-      } else {
-        setSidebarOpen(false);
-      }
+    const breakpoint = window.matchMedia('(max-width: 1023px)');
+    const handleBreakpoint = event => {
+      setIsMobile(event.matches);
+      setSidebarOpen(!event.matches);
     };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    breakpoint.addEventListener('change', handleBreakpoint);
+    return () => breakpoint.removeEventListener('change', handleBreakpoint);
   }, []);
 
   const handleNav = (path) => {

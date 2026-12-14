@@ -12,6 +12,7 @@ import {
   mergeRecordsById,
   readLocalCache,
   writeLocalCache,
+  toMillis,
   saveChatEverywhere,
   renameChatEverywhere,
   deleteChatEverywhere,
@@ -62,6 +63,7 @@ export default function Chat() {
   // Chat State (empty array renders defaultGreetingText dynamically until a chat starts)
   const [messages, setMessages] = useState([]);
   const [chatHistory, setChatHistory] = useState([]);
+  const [chatSearch, setChatSearch] = useState('');
   const [currentChatId, setCurrentChatId] = useState(null);
   const [inputText, setInputText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
@@ -429,6 +431,7 @@ export default function Chat() {
         </span>
       </div>
 
+      <input className="chat-history-search" type="search" aria-label="Search consultations" placeholder="Search consultations" value={chatSearch} onChange={event => setChatSearch(event.target.value)} />
       {/* Keep long histories scrollable within the sidebar. */}
       <div
         style={{
@@ -441,12 +444,12 @@ export default function Chat() {
           paddingRight: '2px',
         }}
       >
-        {chatHistory.length === 0 ? (
+        {chatHistory.filter(chat => (chat.title || '').toLowerCase().includes(chatSearch.toLowerCase().trim())).length === 0 ? (
           <div style={{ padding: '24px 10px', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: '0.75rem' }}>
-            No recorded sessions.
+            {chatSearch ? 'No matching consultations.' : 'No recorded sessions.'}
           </div>
         ) : (
-          chatHistory.map((chat) => {
+          chatHistory.filter(chat => (chat.title || '').toLowerCase().includes(chatSearch.toLowerCase().trim())).map((chat) => {
             const isSelected = currentChatId === chat.id;
             return (
               <div
@@ -540,6 +543,7 @@ export default function Chat() {
                       >
                         {chat.title}
                       </span>
+                      <small className="chat-history-date">{toMillis(chat.updatedAt || chat.createdAt) ? new Date(toMillis(chat.updatedAt || chat.createdAt)).toLocaleDateString() : 'Recent'}</small>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
@@ -588,7 +592,7 @@ export default function Chat() {
     <Layout title="Clinical Consultation" sidebarExtra={sidebarConsultationList}>
       <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - var(--header-height))', overflow: 'hidden' }}>
         <div className="consultation-report-bar">
-          <span>Save this conversation for your doctor</span>
+          <span>Keep a summary of this consultation</span>
           <button type="button" className="btn-secondary" onClick={() => setShowReport(true)} disabled={isTyping || !messages.some(m => m.sender === 'user') || !messages.some((m, i) => i > 0 && m.sender === 'ai')}>
             Create report
           </button>
@@ -665,7 +669,12 @@ export default function Chat() {
                       wordBreak: 'break-word',
                     }}
                   >
-                    {msg.text}
+                    {isUser ? msg.text : <div className="assistant-message">{msg.text.split(/\r?\n/).map((line, lineIndex) => {
+                      const heading = line.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/^[\s*#]+|[*#]+$/g, '').trim();
+                      const isHeading = /^(diagnosis\s*\/\s*condition|preliminary relief\s*\/\s*condition|description|recommended medicines|recommended lab tests|precautions|important medical advice)\b/i.test(heading) && heading.length < 100;
+                      if (/^[-\s─━═_]+$/u.test(line)) return null;
+                      return <div className={isHeading ? 'assistant-heading' : 'assistant-line'} key={lineIndex}>{isHeading ? heading : line || '\u00a0'}</div>;
+                    })}</div>}
 
                     {/* Text-to-Speech Playback Toggle */}
                     {!isUser && idx > 0 && (

@@ -61,6 +61,23 @@ export default function Dashboard({ section = 'overview' }) {
 
   // History State
   const [history, setHistory] = useState([]);
+  const [upcomingReminders, setUpcomingReminders] = useState([]);
+  const [reminderClock, setReminderClock] = useState(() => Date.now());
+  useEffect(() => {
+    if (section !== 'overview') return undefined;
+    const timer = window.setInterval(() => setReminderClock(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, [section]);
+  useEffect(() => {
+    if (!currentUser || section !== 'overview') return undefined;
+    return onSnapshot(collection(db, 'profiles', currentUser.uid, 'reminders'), snap => setUpcomingReminders(snap.docs.map(item => ({ id: item.id, ...item.data() })).filter(item => item.active !== false && /^\d{2}:\d{2}$/.test(item.time || ''))), () => setUpcomingReminders([]));
+  }, [currentUser, section]);
+  const nextReminder = [...upcomingReminders].sort((a, b) => {
+    const now = new Date(reminderClock);
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    const distance = value => { const [hours, mins] = value.split(':').map(Number); return (hours * 60 + mins - minutes + 1440) % 1440; };
+    return distance(a.time) - distance(b.time);
+  })[0];
   const [loadingHistory, setLoadingHistory] = useState(true);
 
   // Check clinical disclaimer status on mount
@@ -341,6 +358,7 @@ export default function Dashboard({ section = 'overview' }) {
             <span className="dashboard-eyebrow">YOUR HEALTH, IN ONE PLACE</span>
             <h1>Welcome, {userProfile?.name || 'Patient'}</h1>
             <p>Choose what you would like to do today.</p>
+            <button type="button" className="btn-primary dashboard-start" onClick={() => navigate('/chat')}>Start consultation <IconArrowRight size={16} /></button>
           </section>
           <section className="dashboard-section" aria-labelledby="dashboard-care-title">
             <div className="dashboard-section-heading"><div><h2 id="dashboard-care-title">Your care</h2><p>Start a consultation or manage your profile.</p></div></div>
@@ -358,7 +376,7 @@ export default function Dashboard({ section = 'overview' }) {
             <div className="dashboard-actions">
               <button type="button" className="dashboard-action" onClick={() => navigate('/dashboard/bmi')}><span className="dashboard-action-icon"><IconActivity size={22} /></span><span className="dashboard-action-copy"><strong>BMI Calculator</strong><small>Calculate your body mass index</small></span><IconArrowRight size={18} /></button>
               <button type="button" className="dashboard-action" onClick={() => navigate('/dashboard/vitals')}><span className="dashboard-action-icon dashboard-action-icon-green"><IconHeart size={22} /></span><span className="dashboard-action-copy"><strong>Vitals Logger</strong><small>Record blood pressure, pulse and more</small></span><IconArrowRight size={18} /></button>
-              <button type="button" className="dashboard-action" onClick={() => navigate('/dashboard/reminders')}><span className="dashboard-action-icon dashboard-action-icon-amber"><IconClock size={22} /></span><span className="dashboard-action-copy"><strong>Medicine Reminders</strong><small>Manage your daily reminders</small></span><IconArrowRight size={18} /></button>
+              <button type="button" className="dashboard-action" onClick={() => navigate('/dashboard/reminders')}><span className="dashboard-action-icon dashboard-action-icon-amber"><IconClock size={22} /></span><span className="dashboard-action-copy"><strong>Medicine Reminders</strong><small>{nextReminder ? `Next: ${nextReminder.time} · ${nextReminder.medicineName}` : 'Manage your daily reminders'}</small></span><IconArrowRight size={18} /></button>
               <button type="button" className="dashboard-action" onClick={() => navigate('/dashboard/records')}><span className="dashboard-action-icon dashboard-action-icon-violet"><IconShield size={22} /></span><span className="dashboard-action-copy"><strong>Health Records</strong><small>View your saved measurements</small></span><IconArrowRight size={18} /></button>
             </div>
           </section>

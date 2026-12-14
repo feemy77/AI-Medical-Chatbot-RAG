@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { auth, db } from '../firebase';
+import { IconLogo } from '../components/Icons';
 import {
   onAuthStateChanged,
   signOut as firebaseSignOut
@@ -13,7 +14,8 @@ import {
 import {
   saveProfileToBackend,
   fetchProfileFromBackend,
-  writeLocalCache
+  writeLocalCache,
+  readLocalCache
 } from '../utils/storageSync';
 
 const AuthContext = createContext(null);
@@ -34,13 +36,19 @@ export function AuthProvider({ children }) {
         localStorage.setItem('aiMedicalUserEmail', user.email || '');
 
         // Hydrate immediately from backend SQLite / localStorage cache while Firestore connects
-        const cachedOrBackend = await fetchProfileFromBackend(user);
+        const cachedOrBackend = readLocalCache(user, 'profile', null);
         if (cachedOrBackend) {
           setUserProfile(cachedOrBackend);
           if (cachedOrBackend.name) localStorage.setItem('aiMedicalUserName', cachedOrBackend.name);
           if (cachedOrBackend.allergies) localStorage.setItem(`aiMedical_Allergies_${user.email}`, cachedOrBackend.allergies);
         }
 
+        // Release the screen using cached or basic account data; sync continues in the background.
+        if (!cachedOrBackend) setUserProfile({ uid: user.uid, name: user.displayName || 'Patient', email: user.email, allergies: 'None' });
+        setLoading(false);
+        fetchProfileFromBackend(user).then(profile => {
+          if (auth.currentUser?.uid === user.uid && profile) setUserProfile(previous => previous?.name && previous.name !== 'Patient' ? previous : profile);
+        }).catch(() => {});
         const profileRef = doc(db, 'profiles', user.uid);
 
         // Real-time listener for user's profile document
@@ -161,7 +169,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider value={value}>
-      {!loading && children}
+      {loading ? <div className="app-startup" role="status" aria-live="polite"><IconLogo size={48} /><div className="app-startup-brand">MedAssist AI</div><span className="app-startup-spinner" aria-hidden="true" /><span>Preparing your workspace...</span></div> : children}
     </AuthContext.Provider>
   );
 }

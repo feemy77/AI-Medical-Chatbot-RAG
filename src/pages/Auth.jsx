@@ -7,6 +7,9 @@ import {
   sendEmailVerification,
   sendPasswordResetEmail,
   updateProfile,
+  setPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
 } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
@@ -30,6 +33,7 @@ export default function Auth() {
   const [userName, setUserName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -106,6 +110,7 @@ export default function Auth() {
     } else {
       // Sign In
       try {
+        await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
         const userCredential = await signInWithEmailAndPassword(auth, email, password);
         const user = userCredential.user;
 
@@ -303,6 +308,7 @@ export default function Auth() {
             </label>
             <input
               type="email"
+              autoComplete="email"
               placeholder="name@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -335,6 +341,7 @@ export default function Auth() {
             </div>
             <input
               type="password"
+              autoComplete={isLogin ? "current-password" : "new-password"}
               placeholder="Minimum 6 characters"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -343,6 +350,7 @@ export default function Auth() {
             />
           </div>
 
+          {isLogin && <label className="remember-session"><input type="checkbox" checked={rememberMe} onChange={e => setRememberMe(e.target.checked)} /> <span>Remember me on this device</span></label>}
           <button
             type="submit"
             disabled={isLoading}

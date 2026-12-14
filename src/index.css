@@ -481,3 +481,21 @@ input::placeholder, textarea::placeholder {
   .workspace-breadcrumb > span { white-space: nowrap; }
 }
 
+
+/* Consistent startup, consultation and account controls */
+.app-startup { min-height: 100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; background:var(--bg-primary); color:var(--text-secondary); font-size:.9rem; }
+.app-startup-brand { color:var(--text-primary); font-weight:800; font-size:1.5rem; letter-spacing:-.03em; }
+.app-startup-spinner { width:28px; height:28px; border:3px solid var(--border-default); border-top-color:var(--accent-primary); border-radius:50%; animation:startup-spin .8s linear infinite; }
+@keyframes startup-spin { to { transform:rotate(360deg); } }
+.remember-session { display:flex; align-items:center; gap:8px; font-size:.82rem; color:var(--text-secondary); cursor:pointer; }
+.remember-session input { width:auto; margin:0; }
+.chat-history-search { width:100%; margin:4px 0 10px; padding:9px 10px; font-size:.8rem; }
+.chat-history-date { color:var(--text-tertiary); font-size:.65rem; white-space:nowrap; }
+.assistant-message { white-space:normal; }
+.assistant-line { white-space:pre-wrap; overflow-wrap:anywhere; }
+.assistant-heading { margin:14px 0 5px; font-size:.82rem; font-weight:800; color:var(--text-primary); letter-spacing:.025em; }
+.assistant-heading:first-child { margin-top:0; }
+.report-actions { box-shadow:0 2px 8px rgba(15,23,42,.04); }
+@media (max-width:600px) { .report-actions > div { flex:1; justify-content:flex-end; } .consultation-report { padding:20px 16px; } }
+
+.dashboard-start { margin-top:18px; display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:10px 16px; }
