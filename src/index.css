@@ -499,3 +499,10 @@ input::placeholder, textarea::placeholder {
 @media (max-width:600px) { .report-actions > div { flex:1; justify-content:flex-end; } .consultation-report { padding:20px 16px; } }
 
 .dashboard-start { margin-top:18px; display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:10px 16px; }
+
+.medical-reading { margin-top:14px; padding:10px 12px; border:1px solid var(--border-default); border-radius:10px; background:var(--bg-primary); font-size:.8rem; line-height:1.45; }
+.medical-reading summary { cursor:pointer; color:var(--accent-primary); font-weight:700; }
+.medical-reading p { margin:8px 0; color:var(--text-secondary); }
+.medical-reading ul { margin:0; padding-left:18px; }
+.medical-reading li + li { margin-top:5px; }
+.medical-reading a { color:var(--accent-primary); text-decoration:underline; overflow-wrap:anywhere; }

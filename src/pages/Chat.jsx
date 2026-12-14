@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
 import { useAuth } from '../context/AuthContext';
 import { db } from '../firebase';
 import {
@@ -25,6 +26,7 @@ import {
 } from '../utils/speech';
 import Layout from '../components/Layout';
 import ConsultationReport from '../components/ConsultationReport';
+import { relatedMedicalReading } from '../utils/medicalReading';
 import {
   IconPlus,
   IconChat,
@@ -336,7 +338,7 @@ export default function Chat() {
     await persistChatState(chatIdToSave, titleToSave, updatedMessages);
 
     const aiReplyObj = await getAIResponse(text, updatedMessages, chatIdToSave);
-    const finalMessages = [...updatedMessages, { sender: 'ai', text: aiReplyObj.text }];
+    const finalMessages = [...updatedMessages, { sender: 'ai', text: aiReplyObj.text, ...(aiReplyObj.source === 'error' ? { isError: true } : {}) }];
 
     setIsTyping(false);
     setMessages(finalMessages);
@@ -675,6 +677,16 @@ export default function Chat() {
                       if (/^[-\s─━═_]+$/u.test(line)) return null;
                       return <div className={isHeading ? 'assistant-heading' : 'assistant-line'} key={lineIndex}>{isHeading ? heading : line || '\u00a0'}</div>;
                     })}</div>}
+
+                    {!isUser && idx > 0 && !msg.isError && messages[idx - 1]?.sender === 'user' && (
+                      <details className="medical-reading">
+                        <summary>Related medical reading</summary>
+                        <p>These links are suggested for further reading. They were not used to generate or verify this answer.</p>
+                        <ul>{relatedMedicalReading(messages[idx - 1].text).map(link => (
+                          <li key={link.url}><a href={link.url} target={Capacitor.isNativePlatform() ? "_self" : "_blank"} rel="noopener noreferrer">{link.title} — MedlinePlus <span aria-hidden="true">↗</span></a></li>
+                        ))}</ul>
+                      </details>
+                    )}
 
                     {/* Text-to-Speech Playback Toggle */}
                     {!isUser && idx > 0 && (
