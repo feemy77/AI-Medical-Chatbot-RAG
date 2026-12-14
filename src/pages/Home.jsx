@@ -17,7 +17,7 @@ import {
 
 export default function Home() {
   const navigate = useNavigate();
-  const { currentUser, userProfile, logout } = useAuth();
+  const { currentUser, userProfile, logout, updateUserProfile } = useAuth();
 
   const [theme, setTheme] = useState(() => localStorage.getItem('aiMedicalTheme') || 'light');
   const [showDisclaimer, setShowDisclaimer] = useState(false);
@@ -32,15 +32,18 @@ export default function Home() {
   useEffect(() => {
     if (currentUser?.email) {
       const seen = localStorage.getItem(`aiMedical_DisclaimerSeen_${currentUser.email}`);
-      if (seen !== 'true') {
+      if (seen !== 'true' && !userProfile?.disclaimerAccepted) {
         setShowDisclaimer(true);
+      } else {
+        setShowDisclaimer(false);
       }
     }
-  }, [currentUser]);
+  }, [currentUser, userProfile]);
 
   const acceptDisclaimer = () => {
     if (currentUser?.email) {
       localStorage.setItem(`aiMedical_DisclaimerSeen_${currentUser.email}`, 'true');
+      updateUserProfile({ disclaimerAccepted: true }).catch(() => {});
     }
     setShowDisclaimer(false);
   };

@@ -138,7 +138,7 @@ export async function startSpeechRecognition({
         maxResults: 1,
         prompt: lang === 'ur-PK' ? 'Apni alamat bolein...' : 'Describe your symptoms...',
         partialResults: false,
-        popup: true,
+        popup: false,
       });
       if (result?.matches?.length && onResult) onResult(result.matches[0]);
       if (onEnd) onEnd();

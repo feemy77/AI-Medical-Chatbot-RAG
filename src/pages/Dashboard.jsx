@@ -9,7 +9,6 @@ import {
 } from 'firebase/firestore';
 import {
   fetchVitalsFromBackend,
-  fetchChatsFromBackend,
   mergeRecordsById,
   readLocalCache,
   writeLocalCache,
@@ -18,6 +17,7 @@ import {
   formatTimestamp,
 } from '../utils/storageSync';
 import Layout from '../components/Layout';
+import MedicineReminders from '../components/MedicineReminders';
 import {
   IconActivity,
   IconHeart,
@@ -37,7 +37,7 @@ import {
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { currentUser, userProfile } = useAuth();
+  const { currentUser, userProfile, updateUserProfile } = useAuth();
 
   // Clinical Warning / Disclaimer State (Shown on first landing after login)
   const [showWarningModal, setShowWarningModal] = useState(false);
@@ -62,17 +62,18 @@ export default function Dashboard() {
   // History State
   const [history, setHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
-  const [recentChats, setRecentChats] = useState([]);
 
   // Check clinical disclaimer status on mount
   useEffect(() => {
     if (currentUser?.email) {
       const seen = localStorage.getItem(`aiMedical_DisclaimerSeen_${currentUser.email}`);
-      if (seen !== 'true') {
+      if (seen !== 'true' && !userProfile?.disclaimerAccepted) {
         setShowWarningModal(true);
+      } else {
+        setShowWarningModal(false);
       }
     }
-  }, [currentUser]);
+  }, [currentUser, userProfile]);
 
   useEffect(() => {
     if (!showWarningModal) return undefined;
@@ -84,6 +85,7 @@ export default function Dashboard() {
   const handleAcceptWarning = () => {
     if (currentUser?.email) {
       localStorage.setItem(`aiMedical_DisclaimerSeen_${currentUser.email}`, 'true');
+      updateUserProfile({ disclaimerAccepted: true }).catch(() => {});
     }
     setShowWarningModal(false);
   };
@@ -114,7 +116,6 @@ export default function Dashboard() {
   useEffect(() => {
     if (!currentUser) {
       setHistory([]);
-      setRecentChats([]);
       setLoadingHistory(false);
       return;
     }
@@ -157,41 +158,9 @@ export default function Dashboard() {
       }
     );
 
-    const cachedChats = readLocalCache(currentUser, 'chats', []);
-    if (cachedChats.length > 0) setRecentChats(cachedChats);
-
-    let backendChats = [];
-    fetchChatsFromBackend(currentUser).then((beChats) => {
-      if (!isMounted || !beChats.length) return;
-      backendChats = beChats;
-      setRecentChats((prev) => {
-        const merged = mergeRecordsById(prev, beChats, 'updatedAt');
-        writeLocalCache(currentUser, 'chats', merged);
-        return merged;
-      });
-    });
-
-    const chatsRef = collection(db, 'profiles', currentUser.uid, 'chats');
-    const unsubChats = onSnapshot(
-      chatsRef,
-      (snapshot) => {
-        if (!isMounted) return;
-        const fsChats = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
-        setRecentChats((prev) => {
-          const merged = mergeRecordsById(fsChats, mergeRecordsById(backendChats, prev, 'updatedAt'), 'updatedAt');
-          writeLocalCache(currentUser, 'chats', merged);
-          return merged;
-        });
-      },
-      (err) => {
-        console.error('Error syncing recent chats on Dashboard:', err);
-      }
-    );
-
     return () => {
       isMounted = false;
       unsubVitals();
-      unsubChats();
     };
   }, [currentUser]);
 
@@ -896,70 +865,7 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Card 4: Recent AI Consultations */}
-        <div className="card" style={{ padding: '24px', marginTop: '24px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-            <div>
-              <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0 }}>
-                Recent Consultations ({recentChats.length})
-              </h3>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                Saved bilingual AI symptom sessions synced across cloud and local database
-              </span>
-            </div>
-
-            <button
-              onClick={() => navigate('/chat')}
-              className="btn-secondary"
-              style={{ padding: '6px 12px', fontSize: '0.8125rem' }}
-            >
-              <IconChat size={14} />
-              <span>Open Consultation</span>
-            </button>
-          </div>
-
-          {recentChats.length === 0 ? (
-            <div style={{ padding: '24px 0', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>
-              No consultation sessions recorded yet. Click "Start AI Consultation" above to begin.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {recentChats.slice(0, 8).map((chat) => (
-                <div
-                  key={chat.id}
-                  onClick={() => navigate('/chat', { state: { chatId: chat.id } })}
-                  style={{
-                    padding: '12px 16px',
-                    borderRadius: 'var(--radius-md)',
-                    backgroundColor: 'var(--bg-tertiary)',
-                    border: '1px solid var(--border-default)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '12px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                    <span className="badge badge-blue">Consultation</span>
-                    <span style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {chat.title || 'Consultation Session'}
-                    </span>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', flexShrink: 0 }}>
-                      ({Array.isArray(chat.savedChat) ? chat.savedChat.length : 0} msgs)
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                    <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                      {formatTimestamp(chat.updatedAt || chat.updatedAtMs)}
-                    </span>
-                    <IconArrowRight size={14} style={{ color: 'var(--text-tertiary)' }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <MedicineReminders user={currentUser} />
 
       </div>
 

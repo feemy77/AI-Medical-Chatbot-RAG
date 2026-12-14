@@ -386,12 +386,12 @@ export default function Chat() {
   };
 
   // ── HIGH-END SIDEBAR EXTRA: NEW CONSULTATION & RECENT RECORDS ──────────
-  const sidebarConsultationList = (
-    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', boxSizing: 'border-box' }}>
+  const sidebarConsultationList = (closeSidebar) => (
+    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0, boxSizing: 'border-box' }}>
       
       {/* Primary Action Button */}
       <button
-        onClick={startNewChat}
+        onClick={() => { startNewChat(); closeSidebar(); }}
         className="btn-primary"
         style={{
           width: '100%',
@@ -430,7 +430,8 @@ export default function Chat() {
       {/* Keep long histories scrollable within the sidebar. */}
       <div
         style={{
-          maxHeight: '260px',
+          flex: '1 1 auto',
+          minHeight: 0,
           overflowY: 'auto',
           display: 'flex',
           flexDirection: 'column',
@@ -452,6 +453,7 @@ export default function Chat() {
                   if (editingChatId !== chat.id) {
                     setMessages(Array.isArray(chat.savedChat) && chat.savedChat.length > 0 ? chat.savedChat : [defaultMsg]);
                     setCurrentChatId(chat.id);
+                    closeSidebar();
                   }
                 }}
                 style={{

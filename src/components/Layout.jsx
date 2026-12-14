@@ -208,13 +208,16 @@ export default function Layout({ children, title, sidebarExtra, showBackToDashbo
                 borderTop: '1px solid var(--border-light)',
                 display: 'flex',
                 flexDirection: 'column',
-                flex: '0 0 auto',
+                flex: '1 1 0',
+                minHeight: 0,
               }}
             >
-              {sidebarExtra}
+              {typeof sidebarExtra === 'function' ? sidebarExtra(() => isMobile && setSidebarOpen(false)) : sidebarExtra}
             </div>
           )}
 
+        </div>
+        <div style={{ flexShrink: 0, padding: '0 12px 14px' }}>
           {/* Account & Administration Section */}
           <div style={{ fontSize: '0.6875rem', fontWeight: 700, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.08em', padding: '14px 8px 4px', marginTop: 'auto' }}>
             Settings & Account
