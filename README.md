@@ -90,6 +90,8 @@ npm run cap:open
 
 In Android Studio, let Gradle sync finish, then use **Build > Build APK(s)**. A debug APK is normally created at `android/app/build/outputs/apk/debug/app-debug.apk`. Rebuild and reinstall the APK after changing the backend URL or bundled web assets.
 
+For a phone connected by USB, enable USB debugging and accept the phone's authorization prompt. From a normal project terminal run `npm run android:usb` to build and install a debug APK, or `npm run android:usb:watch` to rebuild and install after source changes while the terminal stays open. Press Ctrl+C to stop watching. The update preserves the app's data when the installed APK has the same signing key. If multiple devices are connected, set `ANDROID_SERIAL` to choose one. This workflow updates the phone; it does not push changes to GitHub or deploy the website.
+
 ## Data and deployment notes
 
 - The repository contains CSV datasets. Larger datasets, local model files, caches, virtual environments, and the SQLite database are excluded by `.gitignore`; local fallback behavior depends on which resources are available.

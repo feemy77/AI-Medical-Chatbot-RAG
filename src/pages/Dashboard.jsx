@@ -35,7 +35,7 @@ import {
   IconPhone
 } from '../components/Icons';
 
-export default function Dashboard() {
+export default function Dashboard({ section = 'overview' }) {
   const navigate = useNavigate();
   const { currentUser, userProfile, updateUserProfile } = useAuth();
 
@@ -330,160 +330,42 @@ export default function Dashboard() {
     }
   };
 
+  const sectionTitles = { overview: 'Dashboard', bmi: 'Body Mass Index', vitals: 'Vitals Logger', reminders: 'Medicine Reminders', records: 'Health Records' };
   return (
-    <Layout title="Dashboard" showBackToDashboard={false}>
-      <div style={{ padding: '28px 24px', maxWidth: '1200px', margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
+    <Layout title={sectionTitles[section]} showBackToDashboard={section !== 'overview'}>
+      <div className={`health-page ${section === 'overview' ? 'health-overview' : 'health-detail'}`}>
+        {section !== 'overview' && <button className="health-back" onClick={() => navigate('/dashboard')}><span aria-hidden="true">&#8592;</span> Back to dashboard</button>}
         
-        {/* Welcome Banner with Quick Hub */}
-        <div
-          className="card"
-          style={{
-            padding: '26px 28px',
-            marginBottom: '26px',
-            background: 'var(--bg-secondary)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '18px',
-          }}
-        >
-          <div>
-            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--accent-primary)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-              Patient Monitoring Center
-            </span>
-            <h2 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-primary)', margin: '4px 0 6px 0', letterSpacing: '-0.02em' }}>
-              Welcome, {userProfile?.name || 'Patient'}
-            </h2>
-            <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', margin: 0 }}>
-              Track physiological biomarkers, launch bilingual symptom consultations, and review verified cloud records.
-            </p>
-          </div>
-
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <span className="badge badge-blue">
-              Allergies: {userProfile?.allergies || 'None'}
-            </span>
-            <span className="badge badge-green">
-              Database Synced
-            </span>
-          </div>
-        </div>
-
-        {/* Primary Hub Action Launchers (From Dashboard to Anywhere) */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-            gap: '16px',
-            marginBottom: '28px',
-          }}
-        >
-          {/* Action 1: Launch Consultation */}
-          <div
-            onClick={() => navigate('/chat')}
-            className="card"
-            style={{
-              padding: '20px 22px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              transition: 'transform var(--transition-fast), border-color var(--transition-fast)',
-              borderLeft: '4px solid var(--accent-primary)',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.transform = 'translateY(-2px)';
-              e.currentTarget.style.borderColor = 'var(--accent-primary)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)';
-              e.currentTarget.style.borderColor = 'var(--border-default)';
-              e.currentTarget.style.borderLeftColor = 'var(--accent-primary)';
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-              <div
-                style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 'var(--radius-md)',
-                  backgroundColor: 'var(--bg-active)',
-                  color: 'var(--accent-primary)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <IconChat size={22} />
-              </div>
-              <div>
-                <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 2px 0' }}>
-                  Start AI Consultation
-                </h3>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                  Symptom analysis in English & Roman Urdu
-                </span>
-              </div>
+        {section === 'overview' && <>
+          <section className="dashboard-welcome">
+            <span className="dashboard-eyebrow">YOUR HEALTH, IN ONE PLACE</span>
+            <h1>Welcome, {userProfile?.name || 'Patient'}</h1>
+            <p>Choose what you would like to do today.</p>
+          </section>
+          <section className="dashboard-section" aria-labelledby="dashboard-care-title">
+            <div className="dashboard-section-heading"><div><h2 id="dashboard-care-title">Your care</h2><p>Start a consultation or manage your profile.</p></div></div>
+            <div className="dashboard-actions">
+              <button type="button" className="dashboard-action dashboard-action-primary" onClick={() => navigate('/chat')}>
+                <span className="dashboard-action-icon"><IconChat size={22} /></span><span className="dashboard-action-copy"><strong>AI Consultation</strong><small>Discuss your symptoms</small></span><IconArrowRight size={18} />
+              </button>
+              <button type="button" className="dashboard-action" onClick={() => navigate('/profile')}>
+                <span className="dashboard-action-icon dashboard-action-icon-green"><IconUser size={22} /></span><span className="dashboard-action-copy"><strong>Health Profile</strong><small>Personal details and allergies</small></span><IconArrowRight size={18} />
+              </button>
             </div>
-            <IconArrowRight size={18} style={{ color: 'var(--text-tertiary)' }} />
-          </div>
-
-          {/* Action 2: Patient Health Profile */}
-          <div
-            onClick={() => navigate('/profile')}
-            className="card"
-            style={{
-              padding: '20px 22px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              transition: 'transform var(--transition-fast), border-color var(--transition-fast)',
-              borderLeft: '4px solid var(--success)',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.transform = 'translateY(-2px)';
-              e.currentTarget.style.borderColor = 'var(--success)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)';
-              e.currentTarget.style.borderColor = 'var(--border-default)';
-              e.currentTarget.style.borderLeftColor = 'var(--success)';
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-              <div
-                style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 'var(--radius-md)',
-                  backgroundColor: 'rgba(5, 150, 105, 0.1)',
-                  color: 'var(--success)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <IconUser size={22} />
-              </div>
-              <div>
-                <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 2px 0' }}>
-                  Safety & Allergies Profile
-                </h3>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                  Drug contraindications & patient records
-                </span>
-              </div>
+          </section>
+          <section className="dashboard-section" aria-labelledby="dashboard-tools-title">
+            <div className="dashboard-section-heading"><div><h2 id="dashboard-tools-title">Health tools</h2><p>Quick access to your measurements and reminders.</p></div></div>
+            <div className="dashboard-actions">
+              <button type="button" className="dashboard-action" onClick={() => navigate('/dashboard/bmi')}><span className="dashboard-action-icon"><IconActivity size={22} /></span><span className="dashboard-action-copy"><strong>BMI Calculator</strong><small>Calculate your body mass index</small></span><IconArrowRight size={18} /></button>
+              <button type="button" className="dashboard-action" onClick={() => navigate('/dashboard/vitals')}><span className="dashboard-action-icon dashboard-action-icon-green"><IconHeart size={22} /></span><span className="dashboard-action-copy"><strong>Vitals Logger</strong><small>Record blood pressure, pulse and more</small></span><IconArrowRight size={18} /></button>
+              <button type="button" className="dashboard-action" onClick={() => navigate('/dashboard/reminders')}><span className="dashboard-action-icon dashboard-action-icon-amber"><IconClock size={22} /></span><span className="dashboard-action-copy"><strong>Medicine Reminders</strong><small>Manage your daily reminders</small></span><IconArrowRight size={18} /></button>
+              <button type="button" className="dashboard-action" onClick={() => navigate('/dashboard/records')}><span className="dashboard-action-icon dashboard-action-icon-violet"><IconShield size={22} /></span><span className="dashboard-action-copy"><strong>Health Records</strong><small>View your saved measurements</small></span><IconArrowRight size={18} /></button>
             </div>
-            <IconArrowRight size={18} style={{ color: 'var(--text-tertiary)' }} />
-          </div>
-        </div>
+          </section>
+        </>}
 
         {/* Global Feedback Banner */}
-        {vitalsMessage.text && (
+        {section !== 'overview' && vitalsMessage.text && (
           <div
             style={{
               padding: '12px 18px',
@@ -504,17 +386,17 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* 2-Column Grid: BMI & Vitals Logger */}
-        <div
+        {/* Measurement tools each open on their own screen. */}
+        {(section === 'bmi' || section === 'vitals') && <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+            gridTemplateColumns: 'minmax(0, 1fr)',
             gap: '24px',
             marginBottom: '32px',
           }}
         >
           {/* Card 1: BMI Calculator */}
-          <div className="card" style={{ padding: '24px' }}>
+          {section === 'bmi' && <div className="card" style={{ padding: '24px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
               <div
                 style={{
@@ -620,10 +502,10 @@ export default function Dashboard() {
                 </button>
               </div>
             )}
-          </div>
+          </div>}
 
           {/* Card 2: Vitals Tracker */}
-          <div className="card" style={{ padding: '24px' }}>
+          {section === 'vitals' && <div className="card" style={{ padding: '24px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
               <div
                 style={{
@@ -741,11 +623,11 @@ export default function Dashboard() {
                 {vitalsSaving ? 'Saving Record...' : 'Log Physiological Vitals'}
               </button>
             </form>
-          </div>
-        </div>
+          </div>}
+        </div>}
 
         {/* Card 3: Recent Health Records Table/List */}
-        <div className="card" style={{ padding: '24px' }}>
+        {section === 'records' && <div className="card" style={{ padding: '24px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
             <div>
               <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0 }}>
@@ -772,7 +654,7 @@ export default function Dashboard() {
             </div>
           ) : history.length === 0 ? (
             <div style={{ padding: '32px 0', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>
-              No health entries found. Use the BMI Calculator or Vitals Logger above to add records.
+              No health entries found. Use the BMI Calculator or Vitals Logger to add records.
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -863,9 +745,9 @@ export default function Dashboard() {
           <div style={{ textAlign: 'center', marginTop: '20px', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
             Biomarker and vitals logs are designed for personal clinical tracking and educational reference.
           </div>
-        </div>
+        </div>}
 
-        <MedicineReminders user={currentUser} />
+        {section === 'reminders' && <MedicineReminders user={currentUser} />}
 
       </div>
 

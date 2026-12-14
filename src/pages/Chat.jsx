@@ -23,6 +23,7 @@ import {
   stopSpeechRecognition
 } from '../utils/speech';
 import Layout from '../components/Layout';
+import ConsultationReport from '../components/ConsultationReport';
 import {
   IconPlus,
   IconChat,
@@ -65,6 +66,7 @@ export default function Chat() {
   const [inputText, setInputText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
+  const [showReport, setShowReport] = useState(false);
   const openedStateChatRef = useRef(null);
 
   // Modals & Editing State
@@ -585,7 +587,12 @@ export default function Chat() {
   return (
     <Layout title="Clinical Consultation" sidebarExtra={sidebarConsultationList}>
       <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - var(--header-height))', overflow: 'hidden' }}>
-        
+        <div className="consultation-report-bar">
+          <span>Save this conversation for your doctor</span>
+          <button type="button" className="btn-secondary" onClick={() => setShowReport(true)} disabled={isTyping || !messages.some(m => m.sender === 'user') || !messages.some((m, i) => i > 0 && m.sender === 'ai')}>
+            Create report
+          </button>
+        </div>
         {/* Messages Stream Container */}
         <div
           style={{
@@ -1029,6 +1036,8 @@ export default function Chat() {
           </div>
         </div>
       )}
+
+      {showReport && <ConsultationReport name={userProfile?.name || currentUser?.displayName || 'Not provided'} age={userProfile?.age ?? ''} allergies={userProfile?.allergies || 'Not provided'} messages={messages.filter(m => (m.sender === 'user' || m.sender === 'ai') && typeof m.text === 'string')} onClose={() => setShowReport(false)} />}
 
       {/* Delete Consultation Confirmation Modal */}
       {showDeleteModal && (

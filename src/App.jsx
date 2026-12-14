@@ -21,7 +21,7 @@ function AndroidBackNavigation() {
     let cancelled = false;
     let handle;
     CapacitorApp.addListener('backButton', ({ canGoBack }) => {
-      if (location.pathname === '/chat' || location.pathname === '/profile') {
+      if (location.pathname === '/chat' || location.pathname === '/profile' || location.pathname.startsWith('/dashboard/')) {
         navigate('/dashboard', { replace: true });
       } else if (location.pathname === '/dashboard') {
         CapacitorApp.minimizeApp();
@@ -56,6 +56,9 @@ function App() {
               </ProtectedRoute>
             }
           />
+          {['bmi', 'vitals', 'reminders', 'records'].map(section => (
+            <Route key={section} path={`/dashboard/${section}`} element={<ProtectedRoute><Dashboard section={section} /></ProtectedRoute>} />
+          ))}
           <Route
             path="/chat"
             element={
