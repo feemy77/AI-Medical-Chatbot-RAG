@@ -12,6 +12,7 @@ import Auth from './pages/Auth';
 import Chat from './pages/Chat';
 import Profile from './pages/Profile';
 import Dashboard from './pages/Dashboard';
+import NearbyCare from './pages/NearbyCare';
 
 function AndroidBackNavigation() {
   const navigate = useNavigate();
@@ -21,7 +22,7 @@ function AndroidBackNavigation() {
     let cancelled = false;
     let handle;
     CapacitorApp.addListener('backButton', ({ canGoBack }) => {
-      if (location.pathname === '/chat' || location.pathname === '/profile' || location.pathname.startsWith('/dashboard/')) {
+      if (location.pathname === '/chat' || location.pathname === '/profile' || location.pathname.startsWith('/dashboard/') || location.pathname === '/nearby-care') {
         navigate('/dashboard', { replace: true });
       } else if (location.pathname === '/dashboard') {
         CapacitorApp.minimizeApp();
@@ -59,6 +60,7 @@ function App() {
           {['bmi', 'vitals', 'reminders', 'records'].map(section => (
             <Route key={section} path={`/dashboard/${section}`} element={<ProtectedRoute><Dashboard section={section} /></ProtectedRoute>} />
           ))}
+          <Route path="/nearby-care" element={<ProtectedRoute><NearbyCare /></ProtectedRoute>} />
           <Route
             path="/chat"
             element={

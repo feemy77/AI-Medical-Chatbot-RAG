@@ -366,6 +366,7 @@ export default function Dashboard({ section = 'overview' }) {
               <button type="button" className="dashboard-action dashboard-action-primary" onClick={() => navigate('/chat')}>
                 <span className="dashboard-action-icon"><IconChat size={22} /></span><span className="dashboard-action-copy"><strong>AI Consultation</strong><small>Discuss your symptoms</small></span><IconArrowRight size={18} />
               </button>
+              <button type="button" className="dashboard-action" onClick={() => navigate('/nearby-care')}><span className="dashboard-action-icon dashboard-action-icon-amber"><IconPlus size={22} /></span><span className="dashboard-action-copy"><strong>Nearby Doctors &amp; Hospitals</strong><small>Find care close to you</small></span><IconArrowRight size={18} /></button>
               <button type="button" className="dashboard-action" onClick={() => navigate('/profile')}>
                 <span className="dashboard-action-icon dashboard-action-icon-green"><IconUser size={22} /></span><span className="dashboard-action-copy"><strong>Health Profile</strong><small>Personal details and allergies</small></span><IconArrowRight size={18} />
               </button>

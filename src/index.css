@@ -506,3 +506,15 @@ input::placeholder, textarea::placeholder {
 .medical-reading ul { margin:0; padding-left:18px; }
 .medical-reading li + li { margin-top:5px; }
 .medical-reading a { color:var(--accent-primary); text-decoration:underline; overflow-wrap:anywhere; }
+
+.nearby-page { max-width:900px; }
+.nearby-intro { margin:20px 0 24px; } .nearby-intro h1 { margin:8px 0; font-size:clamp(1.5rem,4vw,2rem); }
+.nearby-intro p, .nearby-results > p, .nearby-place p, .nearby-note { color:var(--text-secondary); font-size:.85rem; line-height:1.5; }
+.nearby-panel { padding:22px; border:1px solid var(--border-default); border-radius:var(--radius-xl); background:var(--bg-secondary); display:flex; flex-direction:column; gap:12px; }
+.nearby-panel label { font-size:.85rem; font-weight:700; } .nearby-panel select { width:100%; padding:10px; border:1px solid var(--border-default); border-radius:8px; background:var(--bg-primary); color:var(--text-primary); }
+.nearby-location { justify-content:center; } .nearby-form { display:flex; flex-direction:column; gap:8px; } .nearby-form div { display:flex; gap:8px; } .nearby-form input { min-width:0; flex:1; }
+.nearby-choices { display:flex; flex-direction:column; gap:6px; font-size:.85rem; } .nearby-choices button { text-align:left; padding:10px; border:1px solid var(--border-default); border-radius:8px; color:var(--text-primary); background:var(--bg-primary); }
+.nearby-results { margin:26px 0; } .nearby-results h2 { font-size:1.1rem; } .nearby-list { display:grid; gap:10px; }
+.nearby-place { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px; border:1px solid var(--border-default); border-radius:12px; background:var(--bg-secondary); } .nearby-place h3 { font-size:1rem; margin:4px 0; } .nearby-place p { margin:0; } .nearby-place a { flex-shrink:0; }
+.nearby-category { color:var(--accent-primary); font-size:.7rem; font-weight:800; text-transform:uppercase; } .nearby-notice { color:var(--danger); margin:16px 0; }
+@media(max-width:480px) { .nearby-place { align-items:flex-start; flex-direction:column; } .nearby-place a { align-self:stretch; justify-content:center; } }
