@@ -67,7 +67,7 @@ export default function Chat() {
   const [chatHistory, setChatHistory] = useState([]);
   const [chatSearch, setChatSearch] = useState('');
   const [currentChatId, setCurrentChatId] = useState(null);
-  const [inputText, setInputText] = useState('');
+  const [inputText, setInputText] = useState(() => typeof location.state?.assessmentDraft === 'string' ? location.state.assessmentDraft : '');
   const [isTyping, setIsTyping] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
   const [showReport, setShowReport] = useState(false);
@@ -272,7 +272,7 @@ export default function Chat() {
     } catch (error) {
       console.error('Backend error:', error.message);
       return {
-        text: `Unable to connect to clinical engine.\n\nPlease verify that the backend server is active (port 8000).\nDetails: ${error.message}`,
+        text: `Unable to connect to clinical engine.\n\nPlease check your internet connection and try again.\nDetails: ${error.message}`,
         source: 'error'
       };
     }

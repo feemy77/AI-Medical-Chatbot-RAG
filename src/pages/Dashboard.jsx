@@ -367,6 +367,7 @@ export default function Dashboard({ section = 'overview' }) {
           <section className="dashboard-section" aria-labelledby="dashboard-care-title">
             <div className="dashboard-section-heading"><div><h2 id="dashboard-care-title">Your care</h2><p>Start a consultation or manage your profile.</p></div></div>
             <div className="dashboard-actions">
+              <button type="button" className="dashboard-action" onClick={() => navigate('/symptom-check')}><span className="dashboard-action-icon dashboard-action-icon-green"><IconActivity size={22} /></span><span className="dashboard-action-copy"><strong>Check Symptoms</strong><small>Answer questions and prepare a summary</small></span><IconArrowRight size={18} /></button>
               <button type="button" className="dashboard-action dashboard-action-primary" onClick={() => navigate('/chat')}>
                 <span className="dashboard-action-icon"><IconChat size={22} /></span><span className="dashboard-action-copy"><strong>AI Consultation</strong><small>Discuss your symptoms</small></span><IconArrowRight size={18} />
               </button>
