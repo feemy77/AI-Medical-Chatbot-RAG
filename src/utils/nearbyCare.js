@@ -1,5 +1,6 @@
 const PHOTON = 'https://photon.komoot.io/api/';
 const ASIA_OVERPASS = 'https://ovp.dresel.systems/api-as/interpreter';
+const OPEN_GEOCODER = 'https://opengeocoder.net/api/v1/geocode';
 
 async function photon(params) {
   const response = await fetch(`${PHOTON}?${new URLSearchParams(params)}`, { signal: AbortSignal.timeout(8000) });
@@ -29,17 +30,54 @@ async function searchAreasBackup(query) {
   }).filter(item => item.label);
 }
 
+function relevantArea(query, label) {
+  const tokens = text => text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  const terms = tokens(query).filter(term => term.length > 1 || /\d/.test(term));
+  const labelWords = new Set(tokens(label));
+  if (!terms.length) return false;
+  return terms.filter(term => labelWords.has(term)).length >= Math.ceil(terms.length * 0.67);
+}
+
 export async function searchAreas(query) {
+  const input = query.trim().replace(/\s+/g, ' ');
+  if (input.length < 3 || input.length > 120) return [];
+  let serviceResponded = false;
   try {
-    const features = await photon({ q: query, limit: '8', lang: 'en' });
+    const response = await fetch(`${OPEN_GEOCODER}?${new URLSearchParams({q:input, limit:'8'})}`, { signal: AbortSignal.timeout(12000) });
+    if (!response.ok) throw new Error('Area search unavailable');
+    const data = await response.json();
+    if (!Array.isArray(data.results)) throw new Error('Invalid search response');
+    serviceResponded = true;
+    const matches = data.results.flatMap(item => {
+      if (item.lat == null || item.lon == null) return [];
+      const lat = Number(item.lat), lon = Number(item.lon);
+      const label = item.display_name || item.name || '';
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !label || !relevantArea(input, label)) return [];
+      return [{ id:`geocoder-${lat}-${lon}`, label, lat, lon }];
+    });
+    if (matches.length) return matches;
+  } catch { /* Try the existing providers if this service fails. */ }
+  try {
+    const features = await photon({ q:input, limit:'8', lang:'en' });
+    serviceResponded = true;
     const matches = features.filter(f => f.geometry?.type === 'Point' && f.geometry.coordinates?.length === 2).map(f => ({
-      id: `${f.properties.osm_type}-${f.properties.osm_id}`,
-      label: [...new Set([f.properties.name, f.properties.district, f.properties.city, f.properties.state, f.properties.country].filter(Boolean))].join(', '),
-      lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
-    })).filter(f => f.label);
+      id:`${f.properties.osm_type}-${f.properties.osm_id}`,
+      label:[...new Set([f.properties.name, f.properties.district, f.properties.city, f.properties.state, f.properties.country].filter(Boolean))].join(', '),
+      lon:f.geometry.coordinates[0], lat:f.geometry.coordinates[1],
+    })).filter(f => f.label && Number.isFinite(f.lat) && Number.isFinite(f.lon) && relevantArea(input, f.label));
     if (matches.length) return matches;
   } catch { /* Try the regional backup. */ }
-  return searchAreasBackup(query);
+  try { return await searchAreasBackup(input); }
+  catch { if (serviceResponded) return []; throw new Error('Area search unavailable'); }
+}
+
+// A user can paste coordinates from a map when a village or business is not indexed.
+export function parsePlaceCoordinates(value) {
+  const match = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(value);
+  if (!match) return null;
+  const lat = Number(match[1]), lon = Number(match[2]);
+  if (Math.abs(lat) > 85 || Math.abs(lon) > 180) return null;
+  return { lat, lon, label:`Selected coordinates (${lat}, ${lon})` };
 }
 
 export function distanceKm(lat1, lon1, lat2, lon2) {
