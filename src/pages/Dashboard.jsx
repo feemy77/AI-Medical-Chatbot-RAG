@@ -18,6 +18,7 @@ import {
 } from '../utils/storageSync';
 import Layout from '../components/Layout';
 import MedicineReminders from '../components/MedicineReminders';
+import DailyHealthTip from '../components/DailyHealthTip';
 import {
   IconActivity,
   IconHeart,
@@ -63,6 +64,8 @@ export default function Dashboard({ section = 'overview' }) {
   const [history, setHistory] = useState([]);
   const [upcomingReminders, setUpcomingReminders] = useState([]);
   const [reminderClock, setReminderClock] = useState(() => Date.now());
+  const greetingHour = new Date(reminderClock).getHours();
+  const greeting = greetingHour < 12 ? 'Good morning' : greetingHour < 17 ? 'Good afternoon' : 'Good evening';
   useEffect(() => {
     if (section !== 'overview') return undefined;
     const timer = window.setInterval(() => setReminderClock(Date.now()), 30000);
@@ -356,10 +359,11 @@ export default function Dashboard({ section = 'overview' }) {
         {section === 'overview' && <>
           <section className="dashboard-welcome">
             <span className="dashboard-eyebrow">YOUR HEALTH, IN ONE PLACE</span>
-            <h1>Welcome, {userProfile?.name || 'Patient'}</h1>
+            <h1 className="dashboard-greeting">{greeting}, {userProfile?.name || 'Patient'}</h1>
             <p>Choose what you would like to do today.</p>
             <button type="button" className="btn-primary dashboard-start" onClick={() => navigate('/chat')}>Start consultation <IconArrowRight size={16} /></button>
           </section>
+          <DailyHealthTip userId={currentUser?.uid} />
           <section className="dashboard-section" aria-labelledby="dashboard-care-title">
             <div className="dashboard-section-heading"><div><h2 id="dashboard-care-title">Your care</h2><p>Start a consultation or manage your profile.</p></div></div>
             <div className="dashboard-actions">
