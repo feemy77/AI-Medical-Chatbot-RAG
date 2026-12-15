@@ -1,7 +1,8 @@
 const PHOTON = 'https://photon.komoot.io/api/';
+const ASIA_OVERPASS = 'https://ovp.dresel.systems/api-as/interpreter';
 
 async function photon(params) {
-  const response = await fetch(`${PHOTON}?${new URLSearchParams(params)}`, { signal: AbortSignal.timeout(15000) });
+  const response = await fetch(`${PHOTON}?${new URLSearchParams(params)}`, { signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error('Search service is temporarily unavailable.');
   const data = await response.json();
   if (!Array.isArray(data.features)) throw new Error('Search service returned an invalid response.');
@@ -23,6 +24,31 @@ export function distanceKm(lat1, lon1, lat2, lon2) {
   return 6371 * 2 * Math.asin(Math.sqrt(Math.min(1, a)));
 }
 
+
+// Backup for the Asia OSM extract when the primary POI service cannot be reached.
+export async function findNearbyCareBackup(lat, lon, radiusKm) {
+  // Restrict this regional endpoint to the area it is intended to serve.
+  if (lat < 5 || lat > 55 || lon < 60 || lon > 105) throw new Error('Nearby search is temporarily unavailable in this area.');
+  const radiusMetres = Math.round(radiusKm * 1000);
+  const query = `[out:json][timeout:20];(nwr["amenity"~"^(hospital|clinic|doctors)$"](around:${radiusMetres},${lat},${lon}););out center;`;
+  const response = await fetch(`${ASIA_OVERPASS}?${new URLSearchParams({ data:query })}`, { signal: AbortSignal.timeout(25000) });
+  if (!response.ok) throw new Error('Nearby search is temporarily unavailable.');
+  const data = await response.json();
+  if (!Array.isArray(data.elements) || data.remark) throw new Error('Nearby search returned incomplete results.');
+  const labels = { hospital:'Hospital', clinic:'Clinic', doctors:'Doctor' };
+  const places = [];
+  for (const element of data.elements) {
+    const tags = element.tags || {};
+    const point = element.type === 'node' ? element : element.center;
+    const itemLat = point?.lat, itemLon = point?.lon;
+    if (!labels[tags.amenity] || !Number.isFinite(itemLat) || !Number.isFinite(itemLon)) continue;
+    const distance = distanceKm(lat, lon, itemLat, itemLon);
+    if (distance > radiusKm || /\b(vet(?:erinary|erinarian)?|animal|pets?)\b/i.test(tags.name || '')) continue;
+    places.push({ id:`${element.type}-${element.id}`, name:tags.name || labels[tags.amenity], category:labels[tags.amenity], lat:itemLat, lon:itemLon, distance, address:[tags['addr:housenumber'],tags['addr:street'],tags['addr:suburb'],tags['addr:city']].filter(Boolean).join(', ') });
+  }
+  return { places:places.sort((a,b) => a.distance-b.distance), partial:false, provider:'overpass' };
+}
+
 export async function findNearbyCare(lat, lon, radiusKm) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180 || ![2,5,10,25,50,100].includes(radiusKm)) throw new Error('Invalid search location.');
   const latDelta = radiusKm / 110.57;
@@ -30,7 +56,10 @@ export async function findNearbyCare(lat, lon, radiusKm) {
   const bbox = [Math.max(-180,lon-lonDelta),Math.max(-90,lat-latDelta),Math.min(180,lon+lonDelta),Math.min(90,lat+latDelta)].join(',');
   const kinds = [{ query:'hospital', type:'hospital', label:'Hospital' }, { query:'clinic', type:'clinic', label:'Clinic' }, { query:'doctor', type:'doctors', label:'Doctor' }];
   const searches = await Promise.allSettled(kinds.map(kind => photon({ q:kind.query, lat:String(lat), lon:String(lon), bbox, osm_tag:`amenity:${kind.type}`, limit:'100', lang:'en' })));
-  if (searches.every(item => item.status === 'rejected')) throw new Error('The free location service is unavailable. Please try again later.');
+  if (searches.every(item => item.status === 'rejected')) {
+    try { return await findNearbyCareBackup(lat, lon, radiusKm); }
+    catch { throw new Error('Nearby search is temporarily unavailable. Try again or open a map.'); }
+  }
   const found = new Map();
   searches.forEach((result, index) => {
     if (result.status !== 'fulfilled') return;
