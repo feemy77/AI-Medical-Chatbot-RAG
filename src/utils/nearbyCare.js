@@ -9,13 +9,37 @@ async function photon(params) {
   return data.features;
 }
 
+async function searchAreasBackup(query) {
+  const input = query.trim().replace(/\s+/g, ' ');
+  if (input.length < 3 || input.length > 120) return [];
+  const titleCase = input.replace(/\b[a-z]/g, letter => letter.toUpperCase());
+  const names = [...new Set([input, titleCase])];
+  // Exact matches keep fallback queries narrow; do not scan the full map with a regex.
+  const predicates = names.flatMap(name => ['name', 'name:en'].map(key => `nwr[${JSON.stringify(key)}=${JSON.stringify(name)}]["place"];`)).join('');
+  const q = `[out:json][timeout:20];(${predicates});out center 8;`;
+  const response = await fetch(`${ASIA_OVERPASS}?${new URLSearchParams({data:q})}`, { signal: AbortSignal.timeout(25000) });
+  if (!response.ok) throw new Error('Area search unavailable');
+  const data = await response.json();
+  if (!Array.isArray(data.elements) || data.remark) throw new Error('Area search unavailable');
+  return data.elements.flatMap(item => {
+    const point = item.type === 'node' ? item : item.center;
+    const tags = item.tags || {};
+    if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lon)) return [];
+    return [{ id:`${item.type}-${item.id}`, label:[tags['name:en'] || tags.name, tags['addr:city'], tags['addr:state']].filter(Boolean).join(', '), lat:point.lat, lon:point.lon }];
+  }).filter(item => item.label);
+}
+
 export async function searchAreas(query) {
-  const features = await photon({ q: query, limit: '8', lang: 'en' });
-  return features.filter(f => f.geometry?.type === 'Point' && f.geometry.coordinates?.length === 2).map(f => ({
-    id: `${f.properties.osm_type}-${f.properties.osm_id}`,
-    label: [...new Set([f.properties.name, f.properties.district, f.properties.city, f.properties.state, f.properties.country].filter(Boolean))].join(', '),
-    lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
-  })).filter(f => f.label);
+  try {
+    const features = await photon({ q: query, limit: '8', lang: 'en' });
+    const matches = features.filter(f => f.geometry?.type === 'Point' && f.geometry.coordinates?.length === 2).map(f => ({
+      id: `${f.properties.osm_type}-${f.properties.osm_id}`,
+      label: [...new Set([f.properties.name, f.properties.district, f.properties.city, f.properties.state, f.properties.country].filter(Boolean))].join(', '),
+      lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
+    })).filter(f => f.label);
+    if (matches.length) return matches;
+  } catch { /* Try the regional backup. */ }
+  return searchAreasBackup(query);
 }
 
 export function distanceKm(lat1, lon1, lat2, lon2) {
