@@ -523,3 +523,5 @@ input::placeholder, textarea::placeholder {
 .nearby-choice button { flex:1; min-width:0; }
 .nearby-choice a { flex-shrink:0; color:var(--accent-primary); font-size:.78rem; text-decoration:underline; }
 @media(max-width:480px) { .nearby-choice { align-items:flex-start; flex-direction:column; } .nearby-choice button { width:100%; } }
+
+.nearby-more { margin-top:14px; justify-content:center; }

@@ -92,23 +92,47 @@ export async function findNearbyCareBackup(lat, lon, radiusKm) {
   // Restrict this regional endpoint to the area it is intended to serve.
   if (lat < 5 || lat > 55 || lon < 60 || lon > 105) throw new Error('Nearby search is temporarily unavailable in this area.');
   const radiusMetres = Math.round(radiusKm * 1000);
-  const query = `[out:json][timeout:20];(nwr["amenity"~"^(hospital|clinic|doctors)$"](around:${radiusMetres},${lat},${lon}););out center;`;
+  const query = `[out:json][timeout:20];(nwr["amenity"~"^(hospital|clinic|doctors)$"](around:${radiusMetres},${lat},${lon});nwr["healthcare"~"^(hospital|clinic|doctor|centre|health_centre)$"](around:${radiusMetres},${lat},${lon}););out center;`;
   const response = await fetch(`${ASIA_OVERPASS}?${new URLSearchParams({ data:query })}`, { signal: AbortSignal.timeout(25000) });
   if (!response.ok) throw new Error('Nearby search is temporarily unavailable.');
   const data = await response.json();
   if (!Array.isArray(data.elements) || data.remark) throw new Error('Nearby search returned incomplete results.');
-  const labels = { hospital:'Hospital', clinic:'Clinic', doctors:'Doctor' };
+  const labels = { hospital:'Hospital', clinic:'Clinic', doctors:'Doctor', doctor:'Doctor', centre:'Health centre', health_centre:'Health centre' };
   const places = [];
   for (const element of data.elements) {
     const tags = element.tags || {};
     const point = element.type === 'node' ? element : element.center;
     const itemLat = point?.lat, itemLon = point?.lon;
-    if (!labels[tags.amenity] || !Number.isFinite(itemLat) || !Number.isFinite(itemLon)) continue;
+    const category = labels[tags.amenity] || labels[tags.healthcare];
+    if (!category || !Number.isFinite(itemLat) || !Number.isFinite(itemLon)) continue;
     const distance = distanceKm(lat, lon, itemLat, itemLon);
     if (distance > radiusKm || /\b(vet(?:erinary|erinarian)?|animal|pets?)\b/i.test(tags.name || '')) continue;
-    places.push({ id:`${element.type}-${element.id}`, name:tags.name || labels[tags.amenity], category:labels[tags.amenity], lat:itemLat, lon:itemLon, distance, address:[tags['addr:housenumber'],tags['addr:street'],tags['addr:suburb'],tags['addr:city']].filter(Boolean).join(', ') });
+    places.push({ id:`${element.type}-${element.id}`, name:tags['name:en'] || tags.name || category, category, lat:itemLat, lon:itemLon, distance, address:[tags['addr:housenumber'],tags['addr:street'],tags['addr:suburb'],tags['addr:city']].filter(Boolean).join(', ') });
   }
-  return { places:places.sort((a,b) => a.distance-b.distance), partial:false, provider:'overpass' };
+  return { places:deduplicateCare(places), partial:false, provider:'overpass' };
+}
+
+// Government directory locations may be approximate; use the named-map search for directions.
+const PUNJAB_DIRECTORY = [{
+  id:'punjab-thq-kallurkot', name:'THQ Hospital Kallurkot', category:'Hospital',
+  lat:32.15747, lon:71.2696, address:'Bhakkar Road, Kallurkot', approximate:true,
+  directoryUrl:'https://pshealthpunjab.gov.pk/Upload/Tenders/24jttvro.4ur9287771.pdf',
+  mapSearch:'THQ Hospital Kallurkot Bhakkar Pakistan',
+}];
+
+// Duplicate OSM nodes and building outlines often describe the same facility.
+export function deduplicateCare(places) {
+  const out = [];
+  const normalizedName = name => String(name || '').toLocaleLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+  for (const place of [...places].sort((a,b) => a.distance-b.distance)) {
+    const name = normalizedName(place.name);
+    const isGeneric = !name || ['hospital','clinic','doctor','health centre'].includes(name);
+    const duplicate = out.find(item => item.id === place.id || (!isGeneric && name === normalizedName(item.name) && distanceKm(item.lat,item.lon,place.lat,place.lon) <= 0.15));
+    if (!duplicate) out.push({ ...place });
+    else if (duplicate.approximate && !place.approximate) Object.assign(duplicate, place);
+    else if (!duplicate.address && place.address) duplicate.address = place.address;
+  }
+  return out.sort((a,b) => a.distance-b.distance);
 }
 
 export async function findNearbyCare(lat, lon, radiusKm) {
@@ -117,13 +141,20 @@ export async function findNearbyCare(lat, lon, radiusKm) {
   const lonDelta = radiusKm / (111.32 * Math.cos(lat * Math.PI / 180));
   const bbox = [Math.max(-180,lon-lonDelta),Math.max(-90,lat-latDelta),Math.min(180,lon+lonDelta),Math.min(90,lat+latDelta)].join(',');
   const kinds = [{ query:'hospital', type:'hospital', label:'Hospital' }, { query:'clinic', type:'clinic', label:'Clinic' }, { query:'doctor', type:'doctors', label:'Doctor' }];
-  const searches = await Promise.allSettled(kinds.map(kind => photon({ q:kind.query, lat:String(lat), lon:String(lon), bbox, osm_tag:`amenity:${kind.type}`, limit:'100', lang:'en' })));
-  if (searches.every(item => item.status === 'rejected')) {
-    try { return await findNearbyCareBackup(lat, lon, radiusKm); }
-    catch { throw new Error('Nearby search is temporarily unavailable. Try again or open a map.'); }
+  const tasks = kinds.map(kind => photon({ q:kind.query, lat:String(lat), lon:String(lon), bbox, osm_tag:`amenity:${kind.type}`, limit:'100', lang:'en' }));
+  // Regional backup is queried alongside Photon: one successful category must not hide the others.
+  const supportsBackup = lat >= 5 && lat <= 55 && lon >= 60 && lon <= 105;
+  if (supportsBackup) tasks.push(findNearbyCareBackup(lat, lon, radiusKm));
+  const searches = await Promise.allSettled(tasks);
+  const primary = searches.slice(0, kinds.length);
+  const backup = supportsBackup ? searches[kinds.length] : null;
+  if (primary.every(item => item.status === 'rejected') && (!backup || backup.status === 'rejected')) throw new Error('Nearby search is temporarily unavailable. Try again or open a map.');
+  const found = backup?.status === 'fulfilled' ? [...backup.value.places] : [];
+  for (const place of PUNJAB_DIRECTORY) {
+    const distance = distanceKm(lat, lon, place.lat, place.lon);
+    if (distance <= radiusKm) found.push({ ...place, distance });
   }
-  const found = new Map();
-  searches.forEach((result, index) => {
+  primary.forEach((result, index) => {
     if (result.status !== 'fulfilled') return;
     result.value.forEach(feature => {
       const p=feature.properties || {};
@@ -133,24 +164,27 @@ export async function findNearbyCare(lat, lon, radiusKm) {
       if (!Number.isFinite(itemLat) || !Number.isFinite(itemLon)) return;
       const distance=distanceKm(lat,lon,itemLat,itemLon);
       if (distance > radiusKm || /\b(vet(?:erinary|erinarian)?|animal|pets?)\b/i.test(p.name || '')) return;
-      const id=`${p.osm_type}-${p.osm_id}`;
-      found.set(id,{ id, name:p.name || kinds[index].label, category:kinds[index].label, lat:itemLat, lon:itemLon, distance, address:[p.housenumber,p.street,p.district,p.city].filter(Boolean).join(', ') });
+      found.push({ id:`${p.osm_type}-${p.osm_id}`, name:p.name || kinds[index].label, category:kinds[index].label, lat:itemLat, lon:itemLon, distance, address:[p.housenumber,p.street,p.district,p.city].filter(Boolean).join(', ') });
     });
   });
-  return { places:[...found.values()].sort((a,b)=>a.distance-b.distance), partial:searches.some(item => item.status === 'rejected') };
+  return { places:deduplicateCare(found), partial:backup?.status !== 'fulfilled' && primary.some(item => item.status === 'rejected') };
 }
 
-// Expand only when the chosen radius contains no results; preserve the actual radius used.
-export async function findCareWithExpansion(lat, lon, initialRadius, onProgress = () => {}) {
-  const radii = [initialRadius, ...[25, 50, 100].filter(value => value > initialRadius)];
+// Widen the search until the requested number of hospitals is found or the maximum is reached.
+export async function findCareWithExpansion(lat, lon, initialRadius, onProgress = () => {}, targetHospitals = 5, firstRadius = initialRadius) {
+  const radii = [firstRadius, ...[25, 50, 100].filter(value => value > firstRadius)];
+  let latest = null;
   let incomplete = false;
   for (const radius of radii) {
     onProgress(radius);
-    const result = await findNearbyCare(lat, lon, radius);
+    let result;
+    try { result = await findNearbyCare(lat, lon, radius); }
+    catch (error) { if (!latest) throw error; return { ...latest, partial:true }; }
     incomplete ||= result.partial;
-    if (result.places.length) return { ...result, partial: incomplete, radius, expanded: radius !== initialRadius };
+    latest = { ...result, partial:incomplete, radius, expanded:radius !== initialRadius };
+    if (result.places.filter(place => place.category === 'Hospital').length >= targetHospitals) return latest;
   }
-  return { places: [], partial: incomplete, radius: radii[radii.length - 1], expanded: true };
+  return latest;
 }
 
 // One matrix request per batch, shared by every result. OSRM's public server is best effort.
