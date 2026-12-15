@@ -61,3 +61,44 @@ export async function findCareWithExpansion(lat, lon, initialRadius, onProgress 
   }
   return { places: [], partial: incomplete, radius: radii[radii.length - 1], expanded: true };
 }
+
+// One matrix request per batch, shared by every result. OSRM's public server is best effort.
+const ROUTING = 'https://routing.openstreetmap.de/routed-car/table/v1/driving/';
+const MAX_ROUTING_SNAP_METRES = 500;
+let lastRoutingRequest = 0;
+let routingQueue = Promise.resolve();
+
+async function routingRequest(url) {
+  const queued = routingQueue.then(async () => {
+    const delay = Math.max(0, 1200 - (Date.now() - lastRoutingRequest));
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    lastRoutingRequest = Date.now();
+    const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('Routing service unavailable');
+    return response.json();
+  });
+  routingQueue = queued.catch(() => {});
+  return queued;
+}
+
+export async function findDrivingDistances(lat, lon, places) {
+  const distances = {};
+  const errors = [];
+  for (let start = 0; start < places.length; start += 45) {
+    const group = places.slice(start, start + 45);
+    const coordinates = [[lon, lat], ...group.map(place => [place.lon, place.lat])].map(point => point.join(',')).join(';');
+    const params = new URLSearchParams({ sources:'0', destinations:group.map((_, i) => i + 1).join(';'), annotations:'distance' });
+    try {
+      const data = await routingRequest(`${ROUTING}${coordinates}?${params}`);
+      const row = data.distances?.[0];
+      if (data.code !== 'Ok' || !Array.isArray(row) || row.length !== group.length || !Array.isArray(data.destinations) || data.destinations.length !== group.length || !Array.isArray(data.sources) || data.sources.length !== 1) throw new Error('Incomplete route data');
+      const originSnap = data.sources[0]?.distance;
+      group.forEach((place, index) => {
+        const road = row[index];
+        const destinationSnap = data.destinations[index]?.distance;
+        if (Number.isFinite(road) && road >= 0 && Number.isFinite(originSnap) && originSnap <= MAX_ROUTING_SNAP_METRES && Number.isFinite(destinationSnap) && destinationSnap <= MAX_ROUTING_SNAP_METRES) distances[place.id] = road / 1000;
+      });
+    } catch { errors.push(true); }
+  }
+  return { distances, partial: errors.length > 0 || Object.keys(distances).length < places.length };
+}
