@@ -564,3 +564,7 @@ input::placeholder, textarea::placeholder {
 .assessment-source { color:var(--accent-primary); font-weight:700; } .assessment-error { color:var(--danger); } .assessment-history-item { display:flex; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px solid var(--border-default); }
 .assessment-history-item > button:first-child { text-align:left; flex:1; color:var(--accent-primary); background:none; border:0; cursor:pointer; font:inherit; }
 @media(max-width:600px) { .assessment-page { padding-top:16px; } .assessment-card { padding:20px; } .assessment-options { grid-template-columns:1fr; } .assessment-actions > * { flex:1 1 auto; } }
+
+
+.assessment-reading { margin-top:18px; padding:14px; border:1px solid var(--border-default); border-radius:12px; background:var(--bg-primary); }
+.assessment-reading p { font-size:.82rem; margin:5px 0; }

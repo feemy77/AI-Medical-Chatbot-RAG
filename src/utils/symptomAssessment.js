@@ -16,8 +16,20 @@ export function emergencyOutcome(value) { return value === 'yes' ? 'emergency' :
 export function answerText(question, value, lang='en') { const option = question.options.find(item => item[0] === value); return option ? option[lang === 'ur' ? 2 : 1] : ''; }
 export function buildSummary(data, lang='en') {
   const title = symptomLabels[data.symptom]?.[lang === 'ur' ? 1 : 0] || '';
-  const rows = [[lang === 'ur' ? 'Symptom' : 'Symptom', data.symptom === 'other' ? `${title}: ${data.otherText || ''}` : title]];
+  const rows = [['Symptom', data.symptom === 'other' ? `${title}: ${data.otherText || ''}` : title]];
   for (const question of questionsFor(data.symptom)) rows.push([lang === 'ur' ? question.ur : question.en, answerText(question, data.answers?.[question.id], lang)]);
   if (data.notes?.trim()) rows.push([lang === 'ur' ? 'Mazeed tafseel' : 'Additional details', data.notes.trim()]);
   return rows;
 }
+
+
+// General reading, not a diagnosis or individualized recommendation.
+export const assessmentReading = {
+  headache: { title: 'Headaches', url: 'https://www.nhs.uk/symptoms/headaches/' },
+  fever: { title: 'Fever in adults', url: 'https://www.nhs.uk/symptoms/fever-in-adults/' },
+  back: { title: 'Back pain', url: 'https://www.nhs.uk/conditions/back-pain/' },
+  stomach: { title: 'Stomach ache', url: 'https://www.nhs.uk/symptoms/stomach-ache/' },
+  cough: { title: 'Cough', url: 'https://www.nhs.uk/symptoms/cough/' },
+  other: { title: 'Symptoms', url: 'https://www.nhs.uk/symptoms/' },
+};
+export function getAssessmentReading(symptom) { return assessmentReading[symptom] || assessmentReading.other; }
