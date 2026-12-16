@@ -5,3 +5,5 @@ groq
 pydantic
 google-auth
 requests
+pdfplumber>=0.11,<0.12
+Pillow>=10.1,<14

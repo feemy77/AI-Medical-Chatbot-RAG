@@ -26,6 +26,7 @@ import {
 } from '../utils/speech';
 import Layout from '../components/Layout';
 import ConsultationReport from '../components/ConsultationReport';
+import { extractReports, extractDigitalLft } from '../utils/extractReports';
 import { relatedMedicalReading } from '../utils/medicalReading';
 import {
   IconPlus,
@@ -71,6 +72,13 @@ export default function Chat() {
   const [isTyping, setIsTyping] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
   const [showReport, setShowReport] = useState(false);
+  const [attachedFiles, setAttachedFiles] = useState([]);
+  const [reportDraft, setReportDraft] = useState('');
+  const [labMarkers, setLabMarkers] = useState([]);
+  const [comparisonNotice, setComparisonNotice] = useState('');
+  const [reportQuestion, setReportQuestion] = useState('');
+  const [reportStatus, setReportStatus] = useState('');
+  const fileInputRef = useRef(null);
   const openedStateChatRef = useRef(null);
 
   // Modals & Editing State
@@ -234,7 +242,7 @@ export default function Chat() {
     const options = [];
     lines.forEach(line => {
       const trimmed = line.trim();
-      if (/^[A-E][\)\.]\s/.test(trimmed) || /^[1-5][\)\.]\s/.test(trimmed)) {
+      if (/^[A-E][\)\.]\s/.test(trimmed) && !trimmed.includes('?')) {
         options.push(trimmed);
       }
     });
@@ -284,6 +292,7 @@ export default function Chat() {
     setCurrentChatId(null);
     setInputText('');
     setSaveNotice('');
+    setAttachedFiles([]); setReportDraft(''); setLabMarkers([]); setReportQuestion(''); setReportStatus('');
   };
 
   const persistChatState = async (chatIdToSave, titleToSave, msgsToSave) => {
@@ -312,6 +321,35 @@ export default function Chat() {
   // ── SEND MESSAGE & SAVE TO FIRESTORE + SQLITE ────────────────────────────────
   const sendMsg = async (textToSend) => {
     const queryText = textToSend || inputText;
+    if (attachedFiles.length && !textToSend && !isTyping) {
+      const files = attachedFiles;
+      setIsTyping(true); setReportStatus('Preparing report...');
+      try {
+        const digital = files.length === 1 ? await extractDigitalLft(files[0], currentUser) : null;
+        if (digital) {
+          const labels = {total_bilirubin:'Total Bilirubin',alt_sgpt:'ALT',ast_sgot:'AST',alkaline_phosphatase:'Alkaline Phosphatase',gamma_gt:'GGT',total_protein:'Total Protein',albumin:'Albumin',globulin:'Globulin',ag_ratio:'A/G Ratio'};
+          setLabMarkers(digital.readings.map(reading => ({marker_name:labels[reading.canonical_name],raw_label:reading.raw_test_name,value:reading.current_value,unit:reading.unit,reference_range:reading.reference_range,is_clear:!reading.needs_verification,needs_user_confirmation:true,review_reasons:reading.reason ? [reading.reason] : [],previous_value:reading.previous_value,confirmed:false})));
+          setComparisonNotice(`Digital PDF table extracted${digital.report_date ? ` (report date ${digital.report_date})` : ''}. Verify current and previous values against the original.`);
+          setReportDraft('Digital PDF table'); setReportQuestion(queryText.trim()); setAttachedFiles([]); setReportStatus('');
+          return;
+        }
+        const extractedText = await extractReports(files, setReportStatus, {user:currentUser});
+        const text = extractedText.text;
+        setComparisonNotice('OCR can misread digits or merge columns. Check every result against the original report.');
+        const token = await currentUser.getIdToken();
+        const extracted = await fetch(`${BACKEND_URL}/api/lab-extract`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({text,ocr_confidence:extractedText.ocrConfidence,ocr_pages:extractedText.ocrPages})});
+        const data = await extracted.json().catch(() => ({}));
+        if (!extracted.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not extract results.');
+        if (data.ocr_columns_incomplete) setComparisonNotice('Some page columns could not be identified; OCR used a less reliable text fallback. Check every value against the original.');
+        if (!data.markers?.length) throw new Error('No supported LFT rows found. Check the original report; other panels are not yet supported.');
+        setLabMarkers(data.markers.map(marker => ({...marker, reviewCrop:extractedText.reviewCrops?.[marker.crop_id] || null, confirmed:false})));
+        setReportDraft(text); setReportQuestion(queryText.trim()); setAttachedFiles([]);
+        setReportStatus('');
+      } catch (error) { setReportStatus(error.message || 'Could not read the report. Please try again.'); }
+      finally { setIsTyping(false); }
+      return;
+    }
+    if (reportDraft) return;
     if (!queryText.trim() || isTyping) return;
     const text = queryText.trim();
 
@@ -350,6 +388,30 @@ export default function Chat() {
     }
 
     await persistChatState(chatIdToSave, titleToSave, finalMessages);
+  };
+
+  const confirmReport = async () => {
+    if (!reportDraft.trim() || isTyping || !currentUser) return;
+    const missing = labMarkers.filter(marker => !marker.confirmed || !/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(String(marker.value ?? '').trim()) || !Number.isFinite(Number(marker.value)) || (!marker.unit?.trim() && marker.marker_name !== 'A/G Ratio'));
+    if (!labMarkers.length || missing.length) { setReportStatus(`Before continuing, check the value and unit and tick “I checked” for: ${missing.map(marker => marker.marker_name).join(', ') || 'each result'}. You can also remove a result.`); return; }
+    if (labMarkers.some(marker => marker.source_excerpt && String(marker.value).split('.')[0].length >= 4 && !marker.valueEdited)) { setReportStatus('A long OCR value may include a red arrow. Re-enter the value from the original report before continuing.'); return; }
+    const question = reportQuestion;
+    setIsTyping(true); setReportStatus('Preparing your answer...');
+    try {
+      const token = await currentUser.getIdToken();
+      const response = await fetch(`${BACKEND_URL}/api/lab-analyze`, {
+        method:'POST', headers:{'Content-Type':'application/json', Authorization:`Bearer ${token}`},
+        body:JSON.stringify({markers:labMarkers.map(({confirmed,previous_value,reviewCrop,crop_id,valueEdited,...marker}) => ({...marker,value:Number(marker.value),is_clear:true,needs_user_confirmation:false})), confirmed:true, question, language:voiceLang === 'ur-PK' ? 'ur' : 'en'})
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Report service unavailable.');
+      const chatId = currentChatId || `chat_${Date.now()}`;
+      const title = chatHistory.find(chat => chat.id === chatId)?.title || 'Test report discussion';
+      const updated = [...(messages.length ? messages : [defaultMsg]), {sender:'user', text:question || 'Please explain my test report.'}, {sender:'ai', text:data.explanation || 'No explanation returned.'}];
+      setCurrentChatId(chatId); setMessages(updated); setInputText(''); setReportDraft(''); setLabMarkers([]); setReportQuestion(''); setReportStatus('');
+      await persistChatState(chatId, title, updated);
+    } catch(error) { setReportStatus(error.message || 'Could not send your report.'); }
+    finally { setIsTyping(false); }
   };
 
   // ── VOICE INPUT (SPEECH-TO-TEXT) ─────────────────────────────────────────────
@@ -458,6 +520,7 @@ export default function Chat() {
                 key={chat.id}
                 onClick={() => {
                   if (editingChatId !== chat.id) {
+                    setAttachedFiles([]); setReportDraft(''); setLabMarkers([]); setReportQuestion(''); setReportStatus('');
                     setMessages(Array.isArray(chat.savedChat) && chat.savedChat.length > 0 ? chat.savedChat : [defaultMsg]);
                     setCurrentChatId(chat.id);
                     closeSidebar();
@@ -881,6 +944,11 @@ export default function Chat() {
             </div>
           )}
 
+          {(attachedFiles.length > 0 || reportStatus || reportDraft) && <div className="lab-review-panel" tabIndex={0} aria-label="Report review" style={{maxWidth:'860px',margin:'0 auto 8px',padding:'10px',border:'1px solid var(--border-default)',borderRadius:'var(--radius-md)',background:'var(--bg-secondary)'}}>
+            {attachedFiles.length > 0 && <div>Attached: {attachedFiles.map(file => file.name).join(', ')} <button type="button" onClick={() => {setAttachedFiles([]); setReportStatus('');}} disabled={isTyping} aria-label="Remove attached files">Remove</button><div style={{fontSize:'0.75rem'}}>PDFs, scanned pages and extracted text are sent to MedAssist for processing. Confirmed results are sent to Groq for explanation.</div></div>}
+            {reportStatus && !reportDraft && <div role="status">{reportStatus}</div>}
+            {reportDraft && <div><p>{comparisonNotice}</p><p>Check each result against the original report. Correct mistakes and confirm each one before continuing.</p>{labMarkers.map((marker,index) => <div key={index} style={{borderTop:'1px solid var(--border-default)',padding:'10px 0'}}><strong>{marker.marker_name}</strong> <small>({marker.raw_label})</small>{marker.previous_value != null && <div>Previous result: {marker.previous_value} {marker.unit || ''}</div>}{marker.source_excerpt && <details open={marker.value == null && !!marker.reviewCrop}><summary>Original result and OCR row</summary>{marker.reviewCrop && <img src={marker.reviewCrop} alt={`Original result for ${marker.marker_name}`} style={{display:"block",maxWidth:"100%",maxHeight:120,objectFit:"contain",background:"white"}} />}<span>{marker.source_excerpt}</span></details>}{marker.review_reasons?.map(reason => <div key={reason} style={{color:'var(--danger)'}}>{reason}</div>)}<div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{[['value','Value'],['unit','Unit'],['reference_range','Reference range']].map(([field,label]) => <label key={field}>{label}<input className="input" type="text" value={marker[field] ?? ''} onChange={event => { setReportStatus(''); setLabMarkers(items => items.map((item,i) => i === index ? {...item,[field]:event.target.value,confirmed:false,valueEdited:field === "value" ? true : item.valueEdited} : item)); }} /></label>)}</div><label><input type="checkbox" checked={marker.confirmed} onChange={event => { setReportStatus(''); setLabMarkers(items => items.map((item,i) => i === index ? {...item,confirmed:event.target.checked} : item)); }} /> I checked this result against the report</label> <button type="button" onClick={() => setLabMarkers(items => items.filter((_,i)=>i!==index))}>Remove</button></div>)}<div style={{fontSize:'0.75rem'}}>Only confirmed results and your question are sent to Groq. The answer is saved with this chat. This is informational support, not a diagnosis.</div>{reportStatus && <div role="alert" style={{margin:"10px 0",padding:"10px",borderRadius:8,background:"var(--danger-bg)",color:"var(--danger)",fontSize:"0.85rem"}}>{reportStatus}</div>}<button type="button" className="btn-primary" onClick={confirmReport} disabled={isTyping || !labMarkers.length}>{isTyping ? "Preparing answer…" : "Continue"}</button> <button type="button" className="btn-secondary" onClick={() => {setReportDraft(''); setLabMarkers([]); setReportStatus('');}} disabled={isTyping}>Cancel</button></div>}
+          </div>}
           <div
             style={{
               maxWidth: '860px',
@@ -895,6 +963,9 @@ export default function Chat() {
               transition: 'border-color var(--transition-fast)',
             }}
           >
+            <input ref={fileInputRef} type="file" hidden multiple accept=".jpg,.jpeg,.png,.pdf,.docx,image/jpeg,image/png,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={event => {setAttachedFiles(Array.from(event.target.files || [])); setReportStatus(''); event.target.value='';}} />
+            <button type="button" className="btn-icon" aria-label="Upload test report" title="Upload test report" disabled={isTyping || !!reportDraft} onClick={() => fileInputRef.current?.click()}><IconPlus size={18} /></button>
+
             {/* Language Selector Pill */}
             <button
               onClick={() => setVoiceLang(voiceLang === 'en-US' ? 'ur-PK' : 'en-US')}
@@ -950,7 +1021,7 @@ export default function Chat() {
             {/* Send Button */}
             <button
               onClick={() => sendMsg()}
-              disabled={isTyping || !inputText.trim()}
+              disabled={isTyping || !!reportDraft || (!inputText.trim() && !attachedFiles.length)}
               className="btn-primary"
               style={{
                 padding: '8px 16px',
