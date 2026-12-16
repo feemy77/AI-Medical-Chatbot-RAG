@@ -24,14 +24,12 @@
     "@google/generative-ai": "^0.24.1",
     "cookie": "^2.0.1",
     "firebase": "^12.9.0",
-    "firebase-admin": "^14.7.0",
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.13.1",
-    "tesseract.js": "^7.0.0",
-    "web-push": "^4.0.0"
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

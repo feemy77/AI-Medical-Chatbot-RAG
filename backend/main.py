@@ -10,7 +10,6 @@ from lab_extraction import LabMarker, extract_markers, compare_markers, MARKERS
 from lft_pdf_parser import extract_lft_pdf
 from ocr_preprocess import preprocess_ocr_image
 from ocr_table import extract_coordinate_markers
-from qstash_signature import verify_qstash_signature
 from fastapi.responses import Response
 import io
 import os
@@ -416,53 +415,6 @@ class ReportExplanationRequest(BaseModel):
     text: str = ""
     language: str = "en"
     question: str = ""
-
-@app.get('/api/reminder-push-config')
-def reminder_push_config():
-    required = ('WEB_PUSH_PUBLIC_KEY', 'WEB_PUSH_PRIVATE_KEY', 'WEB_PUSH_SUBJECT',
-                'FIREBASE_SERVICE_ACCOUNT_JSON', 'QSTASH_REMINDER_CALLBACK_URL',
-                'QSTASH_CURRENT_SIGNING_KEY')
-    if not all(os.getenv(name, '').strip() for name in required):
-        return {'available': False}
-    return {'available': True, 'publicKey': os.environ['WEB_PUSH_PUBLIC_KEY']}
-
-
-@app.post('/api/reminder-native-session')
-def reminder_native_session(response: Response, user: dict = Depends(authenticated_user)):
-    """Exchange a verified web session for a short-lived native Firebase token."""
-    response.headers['Cache-Control'] = 'no-store'
-    try:
-        from firebase_admin import auth as firebase_auth
-        from firestore_push_store import make_firestore_client
-        make_firestore_client()
-        import firebase_admin
-        native_app = firebase_admin.get_app('reminder-push')
-        token = firebase_auth.create_custom_token(user['sub'], app=native_app)
-        return {'token': token.decode('utf-8') if isinstance(token, bytes) else token}
-    except Exception:
-        raise HTTPException(status_code=503, detail='Native reminder sync is unavailable.')
-
-
-@app.post('/api/reminder-tick')
-async def reminder_tick(request: Request):
-    """Accept only signed QStash jobs; never log patient information."""
-    callback_url = os.getenv('QSTASH_REMINDER_CALLBACK_URL', '').strip()
-    keys = [os.getenv('QSTASH_CURRENT_SIGNING_KEY', ''), os.getenv('QSTASH_NEXT_SIGNING_KEY', '')]
-    if not callback_url or not any(keys):
-        raise HTTPException(status_code=503, detail='Background reminders are not configured.')
-    body = await request.body()
-    if len(body) > 1024 or not verify_qstash_signature(request.headers.get('upstash-signature', ''), body, keys, callback_url):
-        raise HTTPException(status_code=401, detail='Invalid scheduler request.')
-    try:
-        from firestore_push_store import make_firestore_client
-        from web_push_delivery import dispatch_tick
-        result = dispatch_tick(make_firestore_client(), os.getenv('WEB_PUSH_PRIVATE_KEY', ''), os.getenv('WEB_PUSH_SUBJECT', ''))
-        if result['failed']:
-            raise RuntimeError('Some deliveries failed')
-        return {'ok': True}
-    except Exception:
-        raise HTTPException(status_code=503, detail='Background reminder delivery unavailable.')
-
 
 class OcrWord(BaseModel):
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
