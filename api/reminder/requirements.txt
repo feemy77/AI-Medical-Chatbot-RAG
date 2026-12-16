@@ -1,9 +1,0 @@
-fastapi
-google-auth
-requests
-firebase-admin==6.5.0
-google-cloud-firestore==2.20.0
-google-api-core==2.24.2
-protobuf>=5.29,<6
-pywebpush>=2.0,<3
-tzdata>=2024.1

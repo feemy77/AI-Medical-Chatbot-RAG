@@ -4,15 +4,14 @@
       "maxDuration": 60,
       "excludeFiles": "backend/bert_clinicalbert_cache.pkl"
     },
-    "api/reminder/index.py": {
-      "maxDuration": 60,
-      "excludeFiles": "backend/{bert_clinicalbert_cache.pkl,dataset/**}"
+    "api/reminder.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [
     {
       "source": "/api/reminder-:path*",
-      "destination": "/api/reminder/index.py"
+      "destination": "/api/reminder.js"
     },
     {
       "source": "/api/(.*)",
