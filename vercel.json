@@ -2,7 +2,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 60,
-      "excludeFiles": "backend/bert_clinicalbert_cache.pkl"
+      "excludeFiles": "{backend/bert_clinicalbert_cache.pkl,node_modules/**,android/**,src/**,public/**,api/reminder.js,*.md}"
     },
     "api/reminder.js": {
       "maxDuration": 60
